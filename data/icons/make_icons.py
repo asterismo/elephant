@@ -81,8 +81,8 @@ ele_defs = (CARD_DEFS + rg("ele", "#ccd4e0", "#66728a", .38, .28, .85)
             + lg("einner", "#f3c3cb", "#c98a98") + lg("tusk", "#fffaf0", "#d8c49c"))
 # cabeza con la frente alta, cuello y lomo hasta abajo
 ele_head = ('M14 33 C13 21 20 12 30.5 11.5 C40 11 46.5 17 47.5 25 C48 29 47.2 32.5 45.5 35.5 '
-            'C43.5 39 39.5 41 35.5 42 C33.5 45 32.8 49 33 53 L33.5 62 L-3 62 L-3 51.5 '
-            'C3 49.2 9 47.4 14.5 45 C14.6 41 14.4 37 14 33 Z')
+            'C43.5 39 39.5 41 35.5 42 C33.5 45 32.8 49 33 53 L33.5 62 L-3 62 L-3 46.5 '
+            'C1.5 45.6 5 44.8 9 43.8 C11.5 43 13.5 42 14.4 40.5 C14.6 38 14.4 35.5 14 33 Z')
 # (lo de abajo a la izquierda es el lomo: sale casi horizontal por debajo
 #  de la oreja hacia el borde, como si el cuerpo siguiera fuera del dibujo)
 # la oreja grande, por delante de la nuca
