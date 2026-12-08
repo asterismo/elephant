@@ -20,6 +20,8 @@ struct Status {
     char *url;           /* web page of the post */
     char *content;       /* sanitized HTML */
     char *spoiler;       /* content warning text */
+    char *language;      /* ISO 639-1 code given by the author, may be NULL */
+    char *visibility;    /* public, unlisted, private, direct */
     gboolean sensitive;
     gboolean has_poll;
     int replies, reblogs, favourites;

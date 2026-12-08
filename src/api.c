@@ -69,6 +69,8 @@ static Status *parse_status(json_object *o)
         s->url = dup_str(o, "uri");
     s->content = dup_str(o, "content");
     s->spoiler = dup_str(o, "spoiler_text");
+    s->language = dup_str(o, "language");
+    s->visibility = dup_str(o, "visibility");
     s->sensitive = get_bool(o, "sensitive");
     s->has_poll = get_obj(o, "poll", json_type_object) != NULL;
     s->replies = get_int(o, "replies_count");
@@ -122,6 +124,8 @@ void status_free(Status *s)
     g_free(s->url);
     g_free(s->content);
     g_free(s->spoiler);
+    g_free(s->language);
+    g_free(s->visibility);
     g_free(s->acct);
     g_free(s->display_name);
     g_free(s->avatar);

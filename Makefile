@@ -21,20 +21,21 @@ PKG_LIBS   != pkg-config --libs $(PKGS)
 WARN      = -Wall -Wextra -Wno-unused-parameter -Wno-deprecated-declarations
 ALL_CFLAGS = -std=gnu99 $(WARN) $(CFLAGS) $(PKG_CFLAGS)
 
-OBJS = src/account.o src/api.o src/config.o src/html.o src/main.o \
-       src/net.o src/post.o src/timeline.o src/viewer.o
+OBJS = src/account.o src/api.o src/config.o src/html.o src/main.o src/theme.o \
+       src/net.o src/post.o src/prefs.o src/timeline.o src/viewer.o
 
 all: elephant
 
 elephant: $(OBJS)
-	$(CC) $(LDFLAGS) -o elephant $(OBJS) $(PKG_LIBS) -lpthread
+	$(CC) $(LDFLAGS) -o elephant $(OBJS) $(PKG_LIBS) -lpthread -lm
 
 .SUFFIXES: .c .o
 .c.o:
 	$(CC) $(ALL_CFLAGS) -c $< -o $@
 
 $(OBJS): src/common.h src/net.h src/api.h src/html.h src/config.h \
-         src/account.h src/app.h src/post.h src/timeline.h src/viewer.h
+         src/account.h src/app.h src/post.h src/timeline.h src/viewer.h \
+         src/theme.h src/prefs.h
 
 install: elephant
 	mkdir -p $(DESTDIR)$(BINDIR) $(DESTDIR)$(DATADIR)/applications

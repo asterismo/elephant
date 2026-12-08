@@ -433,10 +433,14 @@ void timeline_set_account(Timeline *t, Account *a)
     }
     if (a) {
         timeline_refresh(t);
-        /* Trends change slowly and reloading them resets the column. */
-        if (config.refresh_minutes > 0 && t->kind != TIMELINE_TRENDS)
-            t->timer = g_timeout_add_seconds((guint)config.refresh_minutes * 60,
-                                             auto_refresh, t);
+        {
+        /* Notifications have their own interval. Trends change slowly and
+         * reloading them resets the column, so they are refreshed by hand. */
+        int minutes = t->kind == TIMELINE_NOTIFICATIONS ? config.notif_minutes
+                    : t->kind == TIMELINE_TRENDS ? 0 : config.refresh_minutes;
+        if (minutes > 0)
+            t->timer = g_timeout_add_seconds((guint)minutes * 60, auto_refresh, t);
+        }
     }
 }
 

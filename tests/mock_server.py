@@ -45,6 +45,7 @@ def status(sid):
          "url": f"{BASE}/@x/{sid}", "spoiler_text": "", "sensitive": False,
          "replies_count": i % 4, "reblogs_count": i % 7, "favourites_count": i % 11,
          "account": account(i), "media_attachments": [], "reblog": None, "poll": None,
+         "language": "en" if sid % 2 else "es", "visibility": "public",
          "content": f"<p>Post número {sid}. Hola <a href=\"{BASE}/@ana\" class=\"u-url mention\">@<span>ana</span></a> "
                     f"y <a href=\"{BASE}/tags/astro\" class=\"mention hashtag\">#<span>astro</span></a> &amp; amigos.</p>"}
     k = sid % 9
@@ -112,6 +113,13 @@ class H(BaseHTTPRequestHandler):
                 return self.send(200, {"access_token": "tok", "token_type": "Bearer"})
             return self.send(400, {"error": "invalid_grant",
                                    "error_description": "The provided authorization grant is invalid"})
+        if self.path.startswith("/api/v1/statuses/") and self.path.endswith("/translate"):
+            if not self.authed():
+                return self.send(401, {"error": "The access token is invalid"})
+            sid = self.path.split("/")[4]
+            return self.send(200, {"content": f"<p>Texto traducido del post {sid}, con "
+                                              f"<a href=\"{BASE}/tags/astro\">#astro</a>.</p>",
+                                   "detected_source_language": "en", "provider": "LibreTranslate"})
         if self.path == "/oauth/revoke":
             return self.send(200, {})
         self.send(404, {"error": "Not found"})

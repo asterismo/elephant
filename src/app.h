@@ -4,7 +4,12 @@
 
 #include <gtk/gtk.h>
 
+#include "account.h"
+
 GtkWindow *app_window(void);
+
+/* The logged-in account, or NULL. */
+Account *app_account(void);
 
 /* Shows a message in the status bar. */
 void app_status(const char *fmt, ...) G_GNUC_PRINTF(1, 2);

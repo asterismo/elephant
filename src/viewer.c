@@ -8,6 +8,7 @@
 #include "viewer.h"
 #include "app.h"
 #include "net.h"
+#include "theme.h"
 
 #include <gdk/gdkkeysyms.h>
 
@@ -92,6 +93,7 @@ void viewer_show(const char *url, const char *alt_text)
     gtk_window_set_transient_for(GTK_WINDOW(v->window), app_window());
     gtk_window_set_destroy_with_parent(GTK_WINDOW(v->window), TRUE);
     gtk_window_set_position(GTK_WINDOW(v->window), GTK_WIN_POS_CENTER_ON_PARENT);
+    theme_apply_to(v->window);
 
     vbox = gtk_vbox_new(FALSE, 6);
     gtk_container_set_border_width(GTK_CONTAINER(vbox), 6);

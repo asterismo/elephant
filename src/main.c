@@ -10,6 +10,8 @@
 #include "app.h"
 #include "config.h"
 #include "net.h"
+#include "prefs.h"
+#include "theme.h"
 #include "timeline.h"
 
 #include <gdk/gdkkeysyms.h>
@@ -40,6 +42,10 @@ static GtkWidget *no_columns;   /* hint shown when every column is hidden */
 static GtkWidget *deck_box;     /* holds only the visible columns */
 static Timeline  *columns[N_COLUMNS];
 static Account   *account;
+static GSList    *menus;         /* every menu, to give them the theme */
+static GtkWidget *view_items[2]; /* View > Posts: classic, styled */
+static GtkWidget *theme_items[3];/* View > Colors: system, light, dark */
+static gboolean   syncing_menus; /* ignore "toggled" while we set them */
 
 /* ------------------------------------------------------------- helpers */
 
@@ -53,6 +59,11 @@ void elephant_trim_memory(void)
 GtkWindow *app_window(void)
 {
     return GTK_WINDOW(window);
+}
+
+Account *app_account(void)
+{
+    return account;
 }
 
 void app_status(const char *fmt, ...)
@@ -181,6 +192,50 @@ static void column_toggled(GtkCheckMenuItem *item, gpointer data)
     update_no_columns_hint();
 }
 
+/* Applies theme and post style everywhere: windows, menus and posts
+ * (posts are built again, from the server and the picture cache). */
+static void apply_look(void)
+{
+    GSList *l;
+
+    theme_apply_to(window);
+    for (l = menus; l; l = l->next)
+        theme_apply_to(GTK_WIDGET(l->data));
+    syncing_menus = TRUE;
+    gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(view_items[view_get()]), TRUE);
+    gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(theme_items[theme_get()]), TRUE);
+    syncing_menus = FALSE;
+    update_columns();
+}
+
+static void view_chosen(GtkCheckMenuItem *item, gpointer data)
+{
+    if (syncing_menus || !gtk_check_menu_item_get_active(item) ||
+        (ViewKind)GPOINTER_TO_INT(data) == view_get())
+        return;
+    view_set((ViewKind)GPOINTER_TO_INT(data));
+    config_set_str(&config.view, view_name(view_get()));
+    config_save();
+    apply_look();
+}
+
+static void theme_chosen(GtkCheckMenuItem *item, gpointer data)
+{
+    if (syncing_menus || !gtk_check_menu_item_get_active(item) ||
+        (ThemeKind)GPOINTER_TO_INT(data) == theme_get())
+        return;
+    theme_set((ThemeKind)GPOINTER_TO_INT(data));
+    config_set_str(&config.theme, theme_name(theme_get()));
+    config_save();
+    apply_look();
+}
+
+static void do_prefs(void)
+{
+    if (prefs_show(GTK_WINDOW(window)))
+        apply_look();
+}
+
 static void do_login(void)
 {
     Account *a = account_login_dialog(GTK_WINDOW(window));
@@ -265,7 +320,25 @@ static GtkWidget *submenu(GtkWidget *bar, const char *label)
     GtkWidget *menu = gtk_menu_new();
     gtk_menu_item_set_submenu(GTK_MENU_ITEM(top), menu);
     gtk_menu_shell_append(GTK_MENU_SHELL(bar), top);
+    menus = g_slist_prepend(menus, menu);
     return menu;
+}
+
+/* A submenu of radio items; fills items[] and returns the submenu. */
+static void radio_submenu(GtkWidget *menu, const char *label, const char *const *names,
+                          int n, int active, GtkWidget **items, GCallback cb)
+{
+    GtkWidget *sub = submenu(menu, label);
+    GSList *group = NULL;
+    int i;
+
+    for (i = 0; i < n; i++) {
+        items[i] = gtk_radio_menu_item_new_with_mnemonic(group, _(names[i]));
+        group = gtk_radio_menu_item_get_group(GTK_RADIO_MENU_ITEM(items[i]));
+        gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(items[i]), i == active);
+        g_signal_connect(items[i], "toggled", cb, GINT_TO_POINTER(i));
+        gtk_menu_shell_append(GTK_MENU_SHELL(sub), items[i]);
+    }
 }
 
 static void tool_button(GtkWidget *bar, const char *stock, const char *label,
@@ -352,12 +425,24 @@ static void build_window(void)
     gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
     menu_item(menu, GTK_STOCK_QUIT, _("_Quit"), G_CALLBACK(do_quit),
               accel, GDK_q, GDK_CONTROL_MASK);
+    menu = submenu(bar, _("_Edit"));
+    menu_item(menu, GTK_STOCK_PREFERENCES, _("_Preferences…"), G_CALLBACK(do_prefs),
+              accel, GDK_comma, GDK_CONTROL_MASK);
     menu = submenu(bar, _("_View"));
     for (i = 0; i < N_COLUMNS; i++) {
         GtkWidget *item = gtk_check_menu_item_new_with_label(_(COLUMNS[i].title));
         gtk_check_menu_item_set_active(GTK_CHECK_MENU_ITEM(item), column_visible(i));
         g_signal_connect(item, "toggled", G_CALLBACK(column_toggled), GINT_TO_POINTER(i));
         gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
+    }
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
+    {
+        static const char *const views[] = { N_("_Classic"), N_("_Styled") };
+        static const char *const themes[] = { N_("S_ystem"), N_("_Light"), N_("_Dark") };
+        radio_submenu(menu, _("_Posts"), views, 2, (int)view_get(), view_items,
+                      G_CALLBACK(view_chosen));
+        radio_submenu(menu, _("C_olors"), themes, 3, (int)theme_get(), theme_items,
+                      G_CALLBACK(theme_chosen));
     }
     menu = submenu(bar, _("_Account"));
     menu_item(menu, NULL, _("_Log in…"), G_CALLBACK(do_login), accel, 0, 0);
@@ -408,8 +493,17 @@ int main(int argc, char **argv)
     g_set_application_name("Elephant");
 
     config_load();
+    theme_init();
+    theme_set(theme_from_name(config.theme));
+    view_set(view_from_name(config.view));
     net_init();
     build_window();
+    theme_apply_to(window);
+    {
+        GSList *l;
+        for (l = menus; l; l = l->next)
+            theme_apply_to(GTK_WIDGET(l->data));
+    }
 
     account = account_load();
     update_title();

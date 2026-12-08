@@ -19,6 +19,16 @@ Slackware 15 and NetBSD.
   tooltip.
 - Pictures open in a built-in viewer; videos, GIFs and audio open in
   `mpv` (works for PeerTube links too).
+- Two looks for posts (**View > Posts**): *Classic*, simple and flat with
+  lines between posts, and *Styled*, with rounded cards and avatars.
+- Three color themes (**View > Colors**): *System* (your GTK theme),
+  *Light* and *Dark*, with the colors of the Mastodon web interface. They
+  change at once and cost no memory.
+- **Translate** link on posts written in another language (uses the
+  translation service of your server).
+- **Edit > Preferences**: load thumbnails always, on click or never; open
+  content warnings by default; show sensitive media; how often to check
+  notifications and timelines; posts kept per column; browser and player.
 - Automatic refresh, "load older posts", and a limit of posts kept in
   memory per column.
 - Also works with servers that speak the Mastodon API (Akkoma, Pleroma,
@@ -59,9 +69,19 @@ browser=xdg-open
 media_player=mpv
 # Minutes between automatic refreshes, 0 = never
 refresh_minutes=5
+# Minutes between checks of the notifications, 0 = never
+notif_minutes=2
 # Posts kept in memory in each column
 max_posts=100
 columns=home;notifications;local;explore
+# system, light or dark
+theme=system
+# classic or styled
+view=styled
+# always, click or never
+thumbnails=always
+expand_cw=false
+show_sensitive=false
 ```
 
 Comments go on their own line (a `#` after a value is part of the value).

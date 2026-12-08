@@ -11,6 +11,7 @@
 #include "api.h"
 #include "config.h"
 #include "net.h"
+#include "theme.h"
 
 #include <glib/gstdio.h>
 #include <fcntl.h>
@@ -293,9 +294,9 @@ static void set_busy(Login *l, gboolean busy)
     GdkCursor *cur = busy ? gdk_cursor_new(GDK_WATCH) : NULL;
 
     gtk_widget_set_sensitive(l->notebook, !busy);
-    gtk_widget_set_sensitive(GTK_DIALOG(l->dialog)->action_area, !busy);
-    if (l->dialog->window)
-        gdk_window_set_cursor(l->dialog->window, cur);
+    gtk_widget_set_sensitive(gtk_dialog_get_action_area(GTK_DIALOG(l->dialog)), !busy);
+    if (gtk_widget_get_window(l->dialog))
+        gdk_window_set_cursor(gtk_widget_get_window(l->dialog), cur);
     if (cur)
         gdk_cursor_unref(cur);
     if (busy)
@@ -348,7 +349,8 @@ Account *account_login_dialog(GtkWindow *parent)
     l.next_btn = gtk_dialog_add_button(GTK_DIALOG(l.dialog), _("_Next"), GTK_RESPONSE_OK);
     gtk_dialog_set_default_response(GTK_DIALOG(l.dialog), GTK_RESPONSE_OK);
     gtk_window_set_resizable(GTK_WINDOW(l.dialog), FALSE);
-    content = GTK_DIALOG(l.dialog)->vbox;
+    theme_apply_to(l.dialog);
+    content = gtk_dialog_get_content_area(GTK_DIALOG(l.dialog));
 
     l.notebook = gtk_notebook_new();
     gtk_notebook_set_show_tabs(GTK_NOTEBOOK(l.notebook), FALSE);
