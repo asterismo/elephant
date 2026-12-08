@@ -9,6 +9,7 @@
 #include "account.h"
 #include "app.h"
 #include "config.h"
+#include "emoji.h"
 #include "net.h"
 #include "prefs.h"
 #include "theme.h"
@@ -346,11 +347,11 @@ static void radio_submenu(GtkWidget *menu, const char *label, const char *const 
     }
 }
 
-static void tool_button(GtkWidget *bar, const char *stock, const char *label,
-                        const char *tip, GCallback cb)
+static void tool_button(GtkWidget *bar, const char *icon, const char *stock,
+                        const char *label, const char *tip, GCallback cb)
 {
-    GtkToolItem *b = gtk_tool_button_new_from_stock(stock);
-    gtk_tool_button_set_label(GTK_TOOL_BUTTON(b), label);
+    GtkWidget *img = theme_action_image(icon, stock, GTK_ICON_SIZE_LARGE_TOOLBAR);
+    GtkToolItem *b = gtk_tool_button_new(img, label);
     gtk_tool_item_set_tooltip_text(b, tip);
     g_signal_connect(b, "clicked", cb, NULL);
     gtk_toolbar_insert(GTK_TOOLBAR(bar), b, -1);
@@ -458,9 +459,9 @@ static void build_window(void)
 
     toolbar = gtk_toolbar_new();
     gtk_toolbar_set_style(GTK_TOOLBAR(toolbar), GTK_TOOLBAR_BOTH);
-    tool_button(toolbar, GTK_STOCK_REFRESH, _("Refresh"),
+    tool_button(toolbar, "elephant-refresh", GTK_STOCK_REFRESH, _("Refresh"),
                 _("Look for new posts (F5)"), G_CALLBACK(do_refresh));
-    tool_button(toolbar, GTK_STOCK_GOTO_TOP, _("Top"),
+    tool_button(toolbar, "elephant-go-top", GTK_STOCK_GOTO_TOP, _("Top"),
                 _("Go to the newest post (Ctrl+Home)"), G_CALLBACK(do_top));
     gtk_box_pack_start(GTK_BOX(vbox), toolbar, FALSE, FALSE, 0);
 
@@ -494,6 +495,7 @@ int main(int argc, char **argv)
 #if !GLIB_CHECK_VERSION(2, 32, 0)
     g_thread_init(NULL);
 #endif
+    emoji_init();   /* before GTK opens any font */
     gtk_init(&argc, &argv);
     g_set_application_name("Elephant");
     /* Run from the source folder, before installing: use its icons. */

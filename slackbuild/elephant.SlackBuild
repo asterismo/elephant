@@ -6,15 +6,15 @@
 # (eso usa build-all.sh, que arma el tar.gz, corre este script e instala el
 #  paquete con upgradepkg).
 #
-# A mano:  ./elephant.SlackBuild   (con elephant-0.1.1.tar.gz en esta carpeta)
-#          upgradepkg --install-new /tmp/elephant-0.1.1-$ARCH-1_SBo.tgz
+# A mano:  ./elephant.SlackBuild   (con elephant-0.1.2.tar.gz en esta carpeta)
+#          upgradepkg --install-new /tmp/elephant-0.1.2-$ARCH-1_SBo.tgz
 #
 # Copyright (C) 2026 Santiago Roland Alvarez (@asterismo)
 
 cd $(dirname $0) ; CWD=$(pwd)
 
 PRGNAM=elephant
-VERSION=${VERSION:-0.1.1}
+VERSION=${VERSION:-0.1.2}
 BUILD=${BUILD:-1}
 TAG=${TAG:-_SBo}
 PKGTYPE=${PKGTYPE:-tgz}
@@ -69,7 +69,7 @@ find $PKG -print0 | xargs -0 file | grep -e "executable" -e "shared object" | gr
   | cut -f 1 -d : | xargs strip --strip-unneeded 2> /dev/null || true
 
 mkdir -p $PKG/usr/doc/$PRGNAM-$VERSION
-cp -a README.md COPYING $PKG/usr/doc/$PRGNAM-$VERSION
+cp -a README.md COPYING data/fonts/OFL.txt $PKG/usr/doc/$PRGNAM-$VERSION
 cat $CWD/$PRGNAM.SlackBuild > $PKG/usr/doc/$PRGNAM-$VERSION/$PRGNAM.SlackBuild
 
 mkdir -p $PKG/install

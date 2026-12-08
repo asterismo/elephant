@@ -18,7 +18,7 @@ MEDIA = sys.argv[2] if len(sys.argv) > 2 else "/tmp/mock_media"
 BASE = f"http://127.0.0.1:{PORT}"
 NOW = datetime.now(timezone.utc)
 
-NAMES = [("ana", "Ana Pérez"), ("observatorio", "Observatorio 🔭"),
+NAMES = [("ana", "Ana Pérez 🇺🇾"), ("observatorio", "Observatorio 🔭"),
          ("lucia", "Lucía"), ("bot", ""), ("pedro", "Pedro <script>")]
 
 
@@ -47,7 +47,7 @@ def status(sid):
          "account": account(i), "media_attachments": [], "reblog": None, "poll": None,
          "language": "en" if sid % 2 else "es", "visibility": "public",
          "content": f"<p>Post número {sid}. Hola <a href=\"{BASE}/@ana\" class=\"u-url mention\">@<span>ana</span></a> "
-                    f"y <a href=\"{BASE}/tags/astro\" class=\"mention hashtag\">#<span>astro</span></a> &amp; amigos.</p>"}
+                    f"y <a href=\"{BASE}/tags/astro\" class=\"mention hashtag\">#<span>astro</span></a> &amp; amigos. 🌝✨❤️ 👨‍👩‍👧 1️⃣ ⚠️</p>"}
     k = sid % 9
     if k == 1:
         s["content"] = ("<p>Júpiter esta noche con el refractor de 80 mm. Seeing regular, "
@@ -58,7 +58,7 @@ def status(sid):
                         "?x=1&amp;y=2</span></a></p><p>Segundo párrafo con &lt;símbolos&gt; y "
                         "un texto bastante largo para ver cómo se corta la línea cuando la ventana "
                         "es angosta. 🌝</p>")
-        s["media_attachments"] = [media("image", sid, "Júpiter con dos bandas oscuras")]
+        s["media_attachments"] = [media("image", sid, "Júpiter con dos bandas oscuras. " + "Una descripción larga, como las que se escriben para accesibilidad: " * 3 + "\n\n@ana@astrodon.social\n@lucia@astrodon.social\n@pedro@mastodon.social\n\nTexto de prueba para ver que el panel tiene su propio scroll y nunca empuja la ventana fuera de la pantalla. " * 3)]
     elif k == 2:
         s["spoiler_text"] = "Spoiler de la serie"
         s["sensitive"] = True

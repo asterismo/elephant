@@ -20,8 +20,8 @@ cd "$(dirname "$0")"
 # ---- datos de esta app -------------------------------------------------
 APP=elephant
 NAME=Elephant
-PC_DEPS="gtk+-2.0 libcurl json-c"
-DEB_PKGS="build-essential pkg-config libgtk2.0-dev libcurl4-openssl-dev libjson-c-dev"
+PC_DEPS="gtk+-2.0 libcurl json-c fontconfig"
+DEB_PKGS="build-essential pkg-config libgtk2.0-dev libcurl4-openssl-dev libjson-c-dev libfontconfig1-dev"
 MENU="Internet"
 # ------------------------------------------------------------------------
 

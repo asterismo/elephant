@@ -13,6 +13,7 @@
 #include "config.h"
 #include "net.h"
 #include "post.h"
+#include "theme.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -339,13 +340,13 @@ static void top_clicked(GtkButton *b, gpointer data)
     timeline_scroll_top(data);
 }
 
-static GtkWidget *header_button(const char *stock, const char *tip,
+static GtkWidget *header_button(const char *icon, const char *stock, const char *tip,
                                 GCallback cb, gpointer data)
 {
     GtkWidget *b = gtk_button_new();
     gtk_button_set_relief(GTK_BUTTON(b), GTK_RELIEF_NONE);
     gtk_button_set_focus_on_click(GTK_BUTTON(b), FALSE);
-    gtk_container_add(GTK_CONTAINER(b), gtk_image_new_from_stock(stock, GTK_ICON_SIZE_MENU));
+    gtk_container_add(GTK_CONTAINER(b), theme_action_image(icon, stock, GTK_ICON_SIZE_MENU));
     gtk_widget_set_tooltip_text(b, tip);
     g_signal_connect(b, "clicked", cb, data);
     return b;
@@ -374,10 +375,10 @@ Timeline *timeline_new(const char *title, const char *path, TimelineKind kind)
     gtk_misc_set_padding(GTK_MISC(label), 4, 0);
     gtk_box_pack_start(GTK_BOX(header), label, TRUE, TRUE, 0);
     gtk_box_pack_end(GTK_BOX(header),
-                     header_button(GTK_STOCK_REFRESH, _("Refresh this column"),
+                     header_button("elephant-refresh", GTK_STOCK_REFRESH, _("Refresh this column"),
                                    G_CALLBACK(refresh_clicked), t), FALSE, FALSE, 0);
     gtk_box_pack_end(GTK_BOX(header),
-                     header_button(GTK_STOCK_GOTO_TOP, _("Go to the top"),
+                     header_button("elephant-go-top", GTK_STOCK_GOTO_TOP, _("Go to the top"),
                                    G_CALLBACK(top_clicked), t), FALSE, FALSE, 0);
 
     /* The list */

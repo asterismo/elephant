@@ -99,6 +99,13 @@ const char *theme_secondary(void)
     }
 }
 
+GtkWidget *theme_action_image(const char *icon_name, const char *stock, GtkIconSize size)
+{
+    if (gtk_icon_theme_has_icon(gtk_icon_theme_get_default(), icon_name))
+        return gtk_image_new_from_icon_name(icon_name, size);
+    return gtk_image_new_from_stock(stock, size);
+}
+
 const char *theme_name(ThemeKind k)
 {
     return k == THEME_DARK ? "dark" : k == THEME_LIGHT ? "light" : "system";

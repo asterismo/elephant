@@ -218,9 +218,75 @@ def sheet(out):
     print("Hoja:", out)
 
 
+# ---- íconos de acciones (barra de herramientas y cabeceras) -----------
+# Propios y a color, así se ven en cualquier tema (los de algunos temas de
+# íconos son grises oscuros y desaparecen con el tema oscuro).
+import math
+
+ACTION_SIZES = (16, 22, 24, 32)
+
+
+def _arc_arrow(cx, cy, r, a0, a1, width, color_id):
+    """Arco de a0 a a1 grados (sentido antihorario en pantalla) con punta."""
+    def pt(a):
+        return cx + r * math.cos(math.radians(a)), cy - r * math.sin(math.radians(a))
+    x0, y0 = pt(a0)
+    x1, y1 = pt(a1)
+    large = 1 if (a1 - a0) % 360 > 180 else 0
+    arc = f'M{x0:.2f} {y0:.2f} A{r} {r} 0 {large} 0 {x1:.2f} {y1:.2f}'
+    # punta: triángulo en la dirección de la tangente al final del arco
+    t = math.radians(a1)
+    dx, dy = -math.sin(t), -math.cos(t)            # avance en pantalla
+    nx, ny = math.cos(t), -math.sin(t)             # hacia afuera del círculo
+    tip = (x1 + dx * 12, y1 + dy * 12)
+    b1 = (x1 + nx * 11.5, y1 + ny * 11.5)
+    b2 = (x1 - nx * 11.5, y1 - ny * 11.5)
+    head = f'M{tip[0]:.2f} {tip[1]:.2f} L{b1[0]:.2f} {b1[1]:.2f} L{b2[0]:.2f} {b2[1]:.2f} Z'
+    return (f'<path d="{arc}" stroke="#1c1c22" stroke-width="{width + 2.4}" fill="none"/>'
+            f'<path d="{head}" fill="url(#{color_id})" stroke="#1c1c22" stroke-width="1.4" stroke-linejoin="round"/>'
+            f'<path d="{arc}" stroke="url(#{color_id})" stroke-width="{width}" fill="none"/>')
+
+
+def refresh_svg():
+    d = lg("ablue", "#9ccbff", "#2f6db5")
+    body = (_arc_arrow(32, 32, 19, -30, 128, 7.5, "ablue")
+            + _arc_arrow(32, 32, 19, 150, 308, 7.5, "ablue")
+            + '<path d="M19 19 C23 15 28 13.5 33 13.5" stroke="#fff" stroke-width="1.6" fill="none" opacity=".7" stroke-linecap="round"/>')
+    return _action_svg("Refresh", d, body)
+
+
+def top_svg():
+    d = lg("agreen", "#b8f07a", "#4e9a06") + lg("abar", "#8fa8c8", "#3d5a80")
+    arrow = 'M32 17 L53 38 L41 38 L41 56 L23 56 L23 38 L11 38 Z'
+    body = (f'<rect x="10" y="6" width="44" height="7" rx="2" fill="url(#abar)" {LINE.replace('stroke-width="1"', 'stroke-width="1.6"')}/>'
+            f'<path d="{arrow}" fill="url(#agreen)" {LINE.replace('stroke-width="1"', 'stroke-width="1.6"')}/>'
+            '<path d="M32 21.5 L46 35.5" stroke="#efffd8" stroke-width="1.6" opacity=".8" stroke-linecap="round"/>')
+    return _action_svg("Go to the top", d, body)
+
+
+def _action_svg(title, defs, body):
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">'
+            f'<!-- Elephant, {title}: Santiago Roland Alvarez (@asterismo), CC BY-SA 4.0 -->'
+            f'<defs>{COMMON}{defs}</defs>'
+            f'<g opacity=".35" filter="url(#sh)" transform="translate(1.6 2)">{body}</g>{body}</svg>\n')
+
+
+ACTIONS = {"elephant-refresh": refresh_svg, "elephant-go-top": top_svg}
+
+
+def make_actions(base):
+    for name, fn in ACTIONS.items():
+        svg = os.path.join(base, "hicolor", "scalable", "actions", name + ".svg")
+        write(svg, fn())
+        for n in ACTION_SIZES:
+            render(svg, os.path.join(base, "hicolor", "%dx%d" % (n, n), "actions", name + ".png"), n)
+    print("Íconos de acciones generados")
+
+
 if __name__ == "__main__":
     args = sys.argv[1:]
     if args[:1] == ["--hoja"]:
         sheet(args[1] if len(args) > 1 else "hoja.png")
     else:
         make(os.path.dirname(os.path.abspath(__file__)))
+        make_actions(os.path.dirname(os.path.abspath(__file__)))

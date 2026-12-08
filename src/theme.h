@@ -23,6 +23,12 @@ void theme_apply_to(GtkWidget *toplevel);
 /* Color for secondary text (handles, times, counters), as "#rrggbb". */
 const char *theme_secondary(void);
 
+/* An image with Elephant's own action icon (elephant-refresh,
+ * elephant-go-top), or the stock one if it is not installed. Elephant
+ * draws its own because in some icon themes these are dark grey and
+ * disappear with the dark theme. */
+GtkWidget *theme_action_image(const char *icon_name, const char *stock, GtkIconSize size);
+
 const char *theme_name(ThemeKind k);   /* "system", "light", "dark" */
 const char *view_name(ViewKind v);     /* "classic", "styled" */
 ThemeKind   theme_from_name(const char *s);

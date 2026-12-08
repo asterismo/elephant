@@ -25,7 +25,7 @@ Elephant no baja esa página: le pide al servidor solo los datos (en JSON) y
 los muestra con GTK2, igual que un cliente de correo muestra los mails. Así
 funcionan también Tusky en Android o Tokodon en KDE.
 
-## Qué hace (versión 0.1.1)
+## Qué hace (versión 0.1.2)
 
 **Columnas**
 - **Inicio**, **Notificaciones**, **Este servidor**, **Federada** y
@@ -43,9 +43,18 @@ funcionan también Tusky en Android o Tokodon en KDE.
   sensibles ocultos hasta hacer clic (las dos cosas se cambian en
   Preferencias).
 - Imágenes en miniatura (una sola o en grilla de 2×2) con su texto
-  alternativo al pasar el mouse; clic para verla en grande en el visor
-  propio. Videos, GIF y audios se abren con **mpv** (sirve también para
-  enlaces de PeerTube).
+  alternativo al pasar el mouse. Clic para verla en el **visor propio**:
+  la ventana siempre entra en la pantalla, la descripción va en un panel
+  al costado con su propio scroll, la **rueda del mouse hace zoom** donde
+  está el puntero y **arrastrando** se recorre la imagen. Si la imagen
+  entra, se ve en su tamaño natural, sin resamplear; doble clic alterna
+  entre ajustada y 100 %.
+- Videos, GIF y audios se abren con **mpv** (sirve también para enlaces de
+  PeerTube).
+- **Emojis a color**, también banderas y emojis compuestos (👨‍👩‍👧):
+  Elephant trae la fuente Noto Color Emoji y la usa solo para sí, sin
+  instalarla en el sistema (Slackware no trae ninguna fuente de emojis),
+  igual que RhinoChat.
 - **Traducir**: las publicaciones en otro idioma tienen el enlace
   "Translate", que usa el traductor de tu servidor; "Show original" vuelve.
 - Notificaciones con su motivo: "★ Ana favorited your post", "+ Ana
@@ -57,6 +66,8 @@ funcionan también Tusky en Android o Tokodon en KDE.
   redondeadas).
 - **View → Colors**: *System* (tu tema GTK), *Light* y *Dark*, con los
   colores de la web de Mastodon. Cambian en el momento y no gastan memoria.
+  Los íconos de Refresh y Top son propios y a color, así se ven con
+  cualquier tema.
 
 **Preferencias** (Edit → Preferences, Ctrl+,)
 - Miniaturas: siempre, al hacer clic o nunca.
@@ -82,8 +93,8 @@ llegan en la 0.2 (ver la hoja de ruta).
 
 | | Para compilar | Recomendado |
 |---|---|---|
-| **Slackware 15.0** | todo viene en la instalación completa: `gtk+2`, `curl`, `json-c` (serie l) y `gcc`, `make`, `pkg-config` (serie d) | `mpv` (SlackBuilds.org) para videos y audios |
-| **Debian / Ubuntu** | `build-essential pkg-config libgtk2.0-dev libcurl4-openssl-dev libjson-c-dev` | `mpv xdg-utils` |
+| **Slackware 15.0** | todo viene en la instalación completa: `gtk+2`, `curl`, `json-c`, `fontconfig` (serie l) y `gcc`, `make`, `pkg-config` (serie d) | `mpv` (SlackBuilds.org) para videos y audios |
+| **Debian / Ubuntu** | `build-essential pkg-config libgtk2.0-dev libcurl4-openssl-dev libjson-c-dev libfontconfig1-dev` | `mpv xdg-utils` |
 | **NetBSD** (pkgsrc) | `x11/gtk2 www/curl textproc/json-c devel/pkgconf` | `multimedia/mpv` |
 
 Para redibujar los íconos (no hace falta para compilar): `rsvg-convert`
@@ -102,7 +113,7 @@ cd elephant
 O a mano:
 
 ```sh
-sudo apt install build-essential pkg-config libgtk2.0-dev libcurl4-openssl-dev libjson-c-dev mpv xdg-utils
+sudo apt install build-essential pkg-config libgtk2.0-dev libcurl4-openssl-dev libjson-c-dev libfontconfig1-dev mpv xdg-utils
 make
 sudo make install
 ```
@@ -125,7 +136,7 @@ cd elephant
 ./install.sh --package
 ```
 
-Eso usa `slackbuild/build-all.sh`: arma `elephant-0.1.1.tar.gz` con el
+Eso usa `slackbuild/build-all.sh`: arma `elephant-0.1.2.tar.gz` con el
 código, corre `slackbuild/elephant.SlackBuild` y lo instala con
 `upgradepkg`. El paquete queda en `/tmp`. El SlackBuild detecta solo si la
 máquina es i586/i686 (32 bits) o x86_64, y también sirve suelto, al estilo
@@ -141,7 +152,7 @@ sudo make install
 ### NetBSD
 
 ```sh
-pkgin install gtk2 curl json-c pkgconf mpv     # o desde pkgsrc
+pkgin install gtk2 curl json-c fontconfig pkgconf mpv     # o desde pkgsrc
 make
 su root -c 'make install'
 ```
@@ -185,8 +196,12 @@ elephant
 3. Pegalo en Elephant y **Log in**.
 
 Atajos: **F5** actualiza todo, **Ctrl+Home** va arriba en todas las
-columnas, **Ctrl+,** abre las preferencias y **Ctrl+Q** sale. En el visor de
-imágenes, **Esc** o un clic cierran.
+columnas, **Ctrl+,** abre las preferencias y **Ctrl+Q** sale.
+
+En el visor de imágenes: **rueda** para el zoom, **arrastrar** para
+moverse, **doble clic** para alternar entre ajustada y 100 %, **+** y **-**
+para el zoom, **0** para el tamaño natural, **F** para ajustar y **Esc**
+para cerrar.
 
 ## Memoria
 
@@ -201,6 +216,11 @@ y vista. Para que no crezca con el uso:
   cada persona está una sola vez en memoria aunque aparezca en muchas
   publicaciones.
 - Las columnas ocultas se vacían.
+- El visor guarda la imagen una sola vez (como mucho al doble del tamaño
+  de la pantalla) y aplica el zoom al dibujar, sin hacer copias
+  agrandadas; al cerrarlo, esa memoria vuelve al sistema.
+- La fuente de emojis la lee fontconfig directo del disco y solo se
+  dibujan los emojis que aparecen.
 - La memoria que se libera vuelve al sistema (en glibc se fija el umbral
   de `mmap` para que los búferes de las fotos no queden retenidos).
 
@@ -218,6 +238,7 @@ grep RssAnon /proc/$(pgrep -x elephant)/status
 | `~/.config/elephant/elephant.ini` | preferencias (se puede editar a mano)          |
 | `~/.config/elephant/account.ini`  | servidor y token de acceso (0600)              |
 | `~/.cache/elephant/img/`          | imágenes y avatares bajados (se borran a los 7 días) |
+| `$PREFIX/share/elephant/fonts/`   | fuente de emojis (instalada con el programa)    |
 
 La contraseña nunca se guarda: solo el token que da el servidor, que se
 revoca con *Account → Log out*.
@@ -259,6 +280,10 @@ la izquierda, sombra suave y contorno fino):
   perfil sosteniendo una publicación con la trompa. Va en *Help → About* y
   en este README.
 
+En el mismo archivo están los íconos de las acciones (`elephant-refresh` y
+`elephant-go-top`, de 16 a 32 px), propios y a color para que se vean con
+cualquier tema.
+
 Para retocarlos se edita ese archivo y se corre `make icons` (necesita
 `rsvg-convert`).
 
@@ -270,6 +295,8 @@ Para retocarlos se edita ese archivo y se corre `make icons` (necesita
 Código: GNU GPL v3 o posterior (ver `COPYING`).
 Logo e ícono, un elefante en estilo GNUstep (`data/icons/`, dibujados en
 `data/icons/make_icons.py`): CC BY-SA 4.0.
+La fuente Noto Color Emoji 2.047 (`data/fonts/`, © Google) es SIL Open Font
+License 1.1 (`data/fonts/OFL.txt`); es el mismo archivo que trae RhinoChat.
 
 Elephant no es un programa oficial de Mastodon ni está relacionado con
 Mastodon gGmbH; solo usa su API pública.

@@ -16,6 +16,7 @@
 #include "account.h"
 #include "app.h"
 #include "config.h"
+#include "emoji.h"
 #include "html.h"
 #include "net.h"
 #include "theme.h"
@@ -182,7 +183,9 @@ static gboolean link_activated(GtkLabel *l, const char *uri, gpointer data);
 static GtkWidget *wrapped_label(GtkWidget *post, const char *markup, int width)
 {
     GtkWidget *w = gtk_label_new(NULL);
-    gtk_label_set_markup(GTK_LABEL(w), markup);
+    char *m = emoji_markup(markup);
+    gtk_label_set_markup(GTK_LABEL(w), m);
+    g_free(m);
     gtk_label_set_line_wrap(GTK_LABEL(w), TRUE);
     gtk_label_set_line_wrap_mode(GTK_LABEL(w), PANGO_WRAP_WORD_CHAR);
     gtk_misc_set_alignment(GTK_MISC(w), 0, 0);
@@ -283,7 +286,11 @@ static void translated(NetResp *r, gpointer data)
         char *full = g_strdup_printf("%s\n\n<small><span foreground=\"%s\"><i>%s</i></span></small>",
                                      markup, theme_secondary(), note_esc);
 
-        gtk_label_set_markup(GTK_LABEL(t->content), full);
+        {
+            char *em = emoji_markup(full);
+            gtk_label_set_markup(GTK_LABEL(t->content), em);
+            g_free(em);
+        }
         g_object_set_data(G_OBJECT(t->footer), "translated", GINT_TO_POINTER(1));
         set_footer(t->footer, TRUE);
         g_free(full);
@@ -314,8 +321,9 @@ static void toggle_translation(GtkWidget *footer)
     if (!content)
         return;
     if (g_object_get_data(G_OBJECT(footer), "translated")) {
-        gtk_label_set_markup(GTK_LABEL(content),
-                             g_object_get_data(G_OBJECT(content), "original"));
+        char *em = emoji_markup(g_object_get_data(G_OBJECT(content), "original"));
+        gtk_label_set_markup(GTK_LABEL(content), em);
+        g_free(em);
         g_object_set_data(G_OBJECT(footer), "translated", NULL);
         set_footer(footer, FALSE);
         return;
@@ -626,7 +634,9 @@ static GtkWidget *small_grey_label(const char *text, int pad)
     GtkWidget *w = gtk_label_new(NULL);
     char *m = g_markup_printf_escaped("<small><span foreground=\"%s\">%s</span></small>",
                                       theme_secondary(), text);
-    gtk_label_set_markup(GTK_LABEL(w), m);
+    char *em = emoji_markup(m);
+    gtk_label_set_markup(GTK_LABEL(w), em);
+    g_free(em);
     gtk_label_set_ellipsize(GTK_LABEL(w), PANGO_ELLIPSIZE_END);
     gtk_misc_set_alignment(GTK_MISC(w), 0, 0.5);
     gtk_misc_set_padding(GTK_MISC(w), pad, 0);
