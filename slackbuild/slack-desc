@@ -1,0 +1,19 @@
+# HOW TO EDIT THIS FILE:
+# The "handy ruler" below makes it easier to edit a package description.
+# Line up the first '|' above the ':' following the base package name, and
+# the '|' on the right side marks the last column you can put a character in.
+# You must make exactly 11 lines for the formatting to be correct.  It's also
+# customary to leave one space after the ':' except on otherwise blank lines.
+
+        |-----handy-ruler------------------------------------------------------|
+elephant: elephant (cliente de Mastodon liviano)
+elephant:
+elephant: Elephant es un cliente nativo de Mastodon en C con GTK2, sin motor
+elephant: web ni JavaScript: anda rapido en maquinas viejas de 32 bits.
+elephant: Columnas como la web (Inicio, Notificaciones, Este servidor,
+elephant: Federada, Explorar), temas claro y oscuro, publicaciones en
+elephant: tarjetas o clasicas, traduccion y videos con mpv.
+elephant:
+elephant: Homepage: https://github.com/asterismo/elephant
+elephant:
+elephant:

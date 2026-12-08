@@ -1,107 +1,284 @@
+<p align="center"><img src="data/icons/hicolor/128x128/apps/elephant-logo.png" alt="Elephant" width="128"></p>
+
 # Elephant
 
-A lightweight Mastodon client for old computers, written in C with GTK2.
+*Mastodon liviano para máquinas viejas.* — *A lightweight Mastodon client in
+C/GTK2 for old 32-bit machines: deck columns, light and dark themes, no web
+engine.*
 
-Elephant talks to the Mastodon REST API and draws everything with plain
-GTK2 widgets. It does not embed a web engine and runs no JavaScript, so it
-stays fast on 32-bit machines where a modern browser struggles. It is
-developed on a dual Xeon "Gallatin" (Pentium 4 era, 32-bit only) running
-Slackware 15 and NetBSD.
+Cliente de Mastodon nativo, escrito en C con GTK2. Muestra las columnas
+lado a lado, como la vista avanzada de la web de Mastodon (Inicio,
+Notificaciones, Este servidor, Federada y Explorar), pero **sin navegador**:
+habla directo con la API de Mastodon y dibuja todo con widgets GTK2, sin
+motor web y sin JavaScript.
 
-## Features (0.1)
+Está pensado para Slackware 15.0 de **32 y 64 bits**, Debian/Ubuntu y
+NetBSD, y para máquinas con poca memoria: se desarrolla en una dual Xeon
+"Gallatin" (época Pentium 4, solo 32 bits), donde Firefox con Mastodon se
+arrastra.
 
-- Columns side by side, like the Mastodon web deck: **Home**,
-  **Notifications**, **This server**, **Federated** and **Explore**
-  (trending posts). Choose them in the **View** menu.
-- OAuth login: Elephant never sees your password.
-- Posts with avatars, clickable links, mentions and hashtags, content
-  warnings, sensitive media hidden until you click, and alt text as a
-  tooltip.
-- Pictures open in a built-in viewer; videos, GIFs and audio open in
-  `mpv` (works for PeerTube links too).
-- Two looks for posts (**View > Posts**): *Classic*, simple and flat with
-  lines between posts, and *Styled*, with rounded cards and avatars.
-- Three color themes (**View > Colors**): *System* (your GTK theme),
-  *Light* and *Dark*, with the colors of the Mastodon web interface. They
-  change at once and cost no memory.
-- **Translate** link on posts written in another language (uses the
-  translation service of your server).
-- **Edit > Preferences**: load thumbnails always, on click or never; open
-  content warnings by default; show sensitive media; how often to check
-  notifications and timelines; posts kept per column; browser and player.
-- Automatic refresh, "load older posts", and a limit of posts kept in
-  memory per column.
-- Also works with servers that speak the Mastodon API (Akkoma, Pleroma,
-  GoToSocial), although it is tested against Mastodon first.
+## Por qué no es un navegador
 
-Read-only for now: posting, replying, boosting and favoriting come in 0.2.
+La página de Mastodon es un programa JavaScript grande que el navegador
+tiene que ejecutar; eso es lo que la hace lenta en una máquina vieja.
+Elephant no baja esa página: le pide al servidor solo los datos (en JSON) y
+los muestra con GTK2, igual que un cliente de correo muestra los mails. Así
+funcionan también Tusky en Android o Tokodon en KDE.
 
-## Building
+## Qué hace (versión 0.1.1)
 
-Dependencies: GTK 2, libcurl, json-c and pkg-config.
+**Columnas**
+- **Inicio**, **Notificaciones**, **Este servidor**, **Federada** y
+  **Explorar** (publicaciones en tendencia), una al lado de la otra. Se
+  eligen en el menú **View**; las que ocultás no usan memoria ni red.
+- Cada columna tiene su botón de actualizar y de ir arriba; **F5**
+  actualiza todas. Se actualizan solas (las notificaciones cada 2 minutos y
+  las líneas de tiempo cada 5, configurable) cuando estás arriba de todo,
+  así no se mueve lo que estás leyendo.
+- "Load older posts" al final de cada columna trae las anteriores.
 
-- **Slackware 15**: all of them come with a full installation.
-- **NetBSD** (pkgsrc): `x11/gtk2`, `www/curl`, `textproc/json-c`,
-  `devel/pkgconf`.
+**Publicaciones**
+- Avatar, nombre, enlaces, menciones y hashtags clicables.
+- Advertencias de contenido (CW) plegadas con "Show more" y medios
+  sensibles ocultos hasta hacer clic (las dos cosas se cambian en
+  Preferencias).
+- Imágenes en miniatura (una sola o en grilla de 2×2) con su texto
+  alternativo al pasar el mouse; clic para verla en grande en el visor
+  propio. Videos, GIF y audios se abren con **mpv** (sirve también para
+  enlaces de PeerTube).
+- **Traducir**: las publicaciones en otro idioma tienen el enlace
+  "Translate", que usa el traductor de tu servidor; "Show original" vuelve.
+- Notificaciones con su motivo: "★ Ana favorited your post", "+ Ana
+  followed you", "@ Ana mentioned you", etc.
+
+**Aspecto**
+- **View → Posts**: *Classic* (simple y plano, con líneas entre las
+  publicaciones) o *Styled* (tarjetas redondeadas y avatares con esquinas
+  redondeadas).
+- **View → Colors**: *System* (tu tema GTK), *Light* y *Dark*, con los
+  colores de la web de Mastodon. Cambian en el momento y no gastan memoria.
+
+**Preferencias** (Edit → Preferences, Ctrl+,)
+- Miniaturas: siempre, al hacer clic o nunca.
+- Abrir los CW y mostrar los medios sensibles sin clic.
+- Cada cuánto revisar las notificaciones y las líneas de tiempo.
+- Cuántas publicaciones guardar por columna.
+- Navegador y reproductor de video.
+
+**Cuenta**
+- Inicio de sesión con OAuth: Elephant abre la página de tu servidor, la
+  autorizás y pegás el código. **Tu contraseña nunca pasa por Elephant.**
+- Debería funcionar también con servidores compatibles con la API de
+  Mastodon (Akkoma, Pleroma, GoToSocial), aunque se prueba primero con
+  Mastodon.
+
+La interfaz está en inglés por ahora; las traducciones (empezando por el
+español) llegan en la 0.5.
+
+Por ahora es **solo para leer**: escribir, responder, dar boost y favorito
+llegan en la 0.2 (ver la hoja de ruta).
+
+## Dependencias
+
+| | Para compilar | Recomendado |
+|---|---|---|
+| **Slackware 15.0** | todo viene en la instalación completa: `gtk+2`, `curl`, `json-c` (serie l) y `gcc`, `make`, `pkg-config` (serie d) | `mpv` (SlackBuilds.org) para videos y audios |
+| **Debian / Ubuntu** | `build-essential pkg-config libgtk2.0-dev libcurl4-openssl-dev libjson-c-dev` | `mpv xdg-utils` |
+| **NetBSD** (pkgsrc) | `x11/gtk2 www/curl textproc/json-c devel/pkgconf` | `multimedia/mpv` |
+
+Para redibujar los íconos (no hace falta para compilar): `rsvg-convert`
+(`librsvg` en Slackware, `librsvg2-bin` en Debian/Ubuntu).
+
+## Instalar
+
+### Debian / Ubuntu
 
 ```sh
-make
-make install                    # to /usr/local; needs root
-make PREFIX=/usr DESTDIR=/tmp/pkg install
+git clone https://github.com/asterismo/elephant
+cd elephant
+./install.sh --deps        # instala con apt lo que falte, compila e instala en /usr/local
 ```
 
-The Makefile works with GNU make and with the BSD make of NetBSD. For
-Pentium 4 / NetBurst Xeons:
+O a mano:
+
+```sh
+sudo apt install build-essential pkg-config libgtk2.0-dev libcurl4-openssl-dev libjson-c-dev mpv xdg-utils
+make
+sudo make install
+```
+
+### Slackware 15.0 (32 o 64 bits)
+
+Slackware ya trae todas las dependencias, así que alcanza con compilar:
+
+```sh
+git clone https://github.com/asterismo/elephant
+cd elephant
+./install.sh                  # compila e instala en /usr/local
+./install.sh --prefix /usr    # o en otro lugar
+```
+
+**Como paquete de Slackware** (se ve en `pkgtool` y se quita con
+`removepkg`):
+
+```sh
+./install.sh --package
+```
+
+Eso usa `slackbuild/build-all.sh`: arma `elephant-0.1.1.tar.gz` con el
+código, corre `slackbuild/elephant.SlackBuild` y lo instala con
+`upgradepkg`. El paquete queda en `/tmp`. El SlackBuild detecta solo si la
+máquina es i586/i686 (32 bits) o x86_64, y también sirve suelto, al estilo
+SlackBuilds.org.
+
+Para una Pentium 4 o una Xeon de esa época:
 
 ```sh
 make CFLAGS="-O2 -march=pentium4"
+sudo make install
 ```
 
-## Settings
-
-`~/.config/elephant/elephant.ini` is created on the first run:
-
-```ini
-[general]
-# Opens web links (the URL is added at the end)
-browser=xdg-open
-# Plays videos, GIFs and audio
-media_player=mpv
-# Minutes between automatic refreshes, 0 = never
-refresh_minutes=5
-# Minutes between checks of the notifications, 0 = never
-notif_minutes=2
-# Posts kept in memory in each column
-max_posts=100
-columns=home;notifications;local;explore
-# system, light or dark
-theme=system
-# classic or styled
-view=styled
-# always, click or never
-thumbnails=always
-expand_cw=false
-show_sensitive=false
-```
-
-Comments go on their own line (a `#` after a value is part of the value).
-On NetBSD without `xdg-open`, set `browser` to your browser, for example
-`browser=palemoon`.
-
-The account (server and access token) is stored in
-`~/.config/elephant/account.ini` with mode 0600. Downloaded pictures are
-cached in `~/.cache/elephant/img` and deleted after 7 days.
-
-## Testing without a server
-
-`tests/mock_server.py` is a tiny fake Mastodon server:
+### NetBSD
 
 ```sh
-python3 tests/mock_server.py 8099 /path/to/test/pictures
+pkgin install gtk2 curl json-c pkgconf mpv     # o desde pkgsrc
+make
+su root -c 'make install'
 ```
 
-Log in to `http://127.0.0.1:8099` with the code `GOODCODE`.
+El Makefile anda con el `make` de NetBSD y con GNU make. Como NetBSD no
+suele tener `xdg-open`, poné tu navegador en *Edit → Preferences* (por ejemplo
+`firefox` o `palemoon`).
 
-## Copyright
+`install.sh` detecta el sistema y revisa las dependencias; si falta algo,
+dice qué instalar. Pide la contraseña de root (con `sudo` o `su`) solo para
+el paso de instalar. Elephant queda en el menú, en *Internet*, con su ícono
+en todos los tamaños.
 
-Copyright © 2026 Santiago Roland Alvarez (@asterismo)
+## Desinstalar
+
+```sh
+./uninstall.sh                # quita lo que instaló install.sh, make install o el paquete
+./uninstall.sh --purge        # además borra tu configuración y la caché (pregunta antes)
+./uninstall.sh --prefix /usr  # si lo instalaste en otro lugar
+```
+
+Si se instaló como paquete de Slackware, `uninstall.sh` usa `removepkg`
+(también se puede correr `removepkg elephant` directamente). A mano:
+`sudo make uninstall`, con el mismo `PREFIX` que al instalar.
+
+`--purge` borra `~/.config/elephant` (**el acceso a tu cuenta** y las
+preferencias) y `~/.cache/elephant` (las imágenes guardadas). Antes de
+borrar muestra la lista y pregunta. Para cortar también el acceso desde el
+servidor, usá antes *Account → Log out*, que revoca el permiso.
+
+## Uso
+
+```sh
+elephant
+```
+
+1. *Account → Log in…*, escribí tu servidor (`mastodon.social`, o tu
+   dirección completa `@vos@servidor`) y **Next**.
+2. Se abre la página de tu servidor: iniciá sesión, autorizá a Elephant y
+   copiá el código que te muestra.
+3. Pegalo en Elephant y **Log in**.
+
+Atajos: **F5** actualiza todo, **Ctrl+Home** va arriba en todas las
+columnas, **Ctrl+,** abre las preferencias y **Ctrl+Q** sale. En el visor de
+imágenes, **Esc** o un clic cierran.
+
+## Memoria
+
+Elephant está pensado para máquinas viejas con 4 GB o menos. Con las cuatro
+columnas cargadas usa unos **14 MB propios** (unos 40 MB contando las
+bibliotecas que comparte con las demás apps GTK2), igual en cualquier tema
+y vista. Para que no crezca con el uso:
+
+- Cada columna guarda como máximo 100 publicaciones (configurable); las más
+  viejas se descartan.
+- Las imágenes se decodifican ya achicadas, en hilos aparte; el avatar de
+  cada persona está una sola vez en memoria aunque aparezca en muchas
+  publicaciones.
+- Las columnas ocultas se vacían.
+- La memoria que se libera vuelve al sistema (en glibc se fija el umbral
+  de `mmap` para que los búferes de las fotos no queden retenidos).
+
+Para comparar con Firefox:
+
+```sh
+for p in $(pgrep -f /firefox); do grep RssAnon /proc/$p/status; done | awk '{s+=$2} END {print s/1024 " MB"}'
+grep RssAnon /proc/$(pgrep -x elephant)/status
+```
+
+## Archivos
+
+| Archivo                          | Contenido                                       |
+|----------------------------------|-------------------------------------------------|
+| `~/.config/elephant/elephant.ini` | preferencias (se puede editar a mano)          |
+| `~/.config/elephant/account.ini`  | servidor y token de acceso (0600)              |
+| `~/.cache/elephant/img/`          | imágenes y avatares bajados (se borran a los 7 días) |
+
+La contraseña nunca se guarda: solo el token que da el servidor, que se
+revoca con *Account → Log out*.
+
+## Probar sin servidor
+
+`tests/mock_server.py` es un servidor de Mastodon de mentira, para probar
+sin una cuenta real:
+
+```sh
+python3 tests/mock_server.py 8099 /carpeta/con/imagenes
+```
+
+Iniciá sesión en `http://127.0.0.1:8099` con el código `GOODCODE`.
+
+## Hoja de ruta
+
+1. **0.2, participar**: escribir publicaciones (con CW y visibilidad),
+   responder, boost, favorito y marcador; ver un hilo completo; marcar
+   notificaciones como leídas.
+2. **Búsqueda y tendencias**: buscar cuentas, hashtags y publicaciones, y en
+   Explorar las pestañas Publicaciones, Etiquetas, Personas y Noticias.
+3. **0.3, explorar**: perfiles, seguir y dejar de seguir, columnas de
+   hashtag y de lista, subir imágenes con texto alternativo, encuestas.
+4. **0.4, tiempo real**: streaming, notificaciones del escritorio,
+   filtros, emojis propios de cada servidor.
+5. **0.5**: varias cuentas, ordenar columnas, traducciones de la interfaz.
+
+## Ícono
+
+Dos dibujos, en `data/icons/make_icons.py`, con las mismas reglas que los
+logos de la Herd Desktop Suite (estilo GNUstep / WindowMaker: luz arriba a
+la izquierda, sombra suave y contorno fino):
+
+- **El ícono** (`elephant.svg` y PNG de 16 a 256 px): dos publicaciones en
+  grande, con el elefante chico abajo a la izquierda; de 16 a 24 px, sin el
+  elefante. Es el de la ventana, la barra de tareas, el menú y el dock.
+- **El logo** (`elephant-logo.svg` y PNG de 48 a 256 px): el elefante de
+  perfil sosteniendo una publicación con la trompa. Va en *Help → About* y
+  en este README.
+
+Para retocarlos se edita ese archivo y se corre `make icons` (necesita
+`rsvg-convert`).
+
+## Créditos y licencia
+
+**Elephant** — Copyright © 2026 Santiago Roland Alvarez
+([@asterismo](https://github.com/asterismo)).
+
+Código: GNU GPL v3 o posterior (ver `COPYING`).
+Logo e ícono, un elefante en estilo GNUstep (`data/icons/`, dibujados en
+`data/icons/make_icons.py`): CC BY-SA 4.0.
+
+Elephant no es un programa oficial de Mastodon ni está relacionado con
+Mastodon gGmbH; solo usa su API pública.
+
+Del mismo autor, la **Herd Desktop Suite**: programas chicos en C/GTK2 para
+máquinas viejas, como [RhinoChat](https://github.com/asterismo/rhinochat)
+(XMPP), [PelicanMail](https://github.com/asterismo/pelicanmail) (correo),
+[OtterNews](https://github.com/asterismo/otternews) (Usenet),
+[LynxView](https://github.com/asterismo/lynxview) (imágenes),
+[CrowFiler](https://github.com/asterismo/crowfiler) (archivos),
+[OwlEdit](https://github.com/asterismo/owledit) (texto) y
+[DogReader](https://github.com/asterismo/dogreader) (PDF).

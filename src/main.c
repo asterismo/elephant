@@ -282,7 +282,12 @@ static void do_about(void)
         "comments", _("A lightweight Mastodon client for old computers.\n"
                       "Written in C with GTK2, without a web engine."),
         "copyright", "Copyright \xc2\xa9 2026 Santiago Roland Alvarez (@asterismo)",
-        "website", "https://github.com/asterismo",
+        "website", "https://github.com/asterismo/elephant",
+        "website-label", "github.com/asterismo/elephant",
+        "license", _("Elephant is free software under the GNU General Public License, "
+                     "version 3 or later.\n\nThe logo is licensed under CC BY-SA 4.0."),
+        "wrap-license", TRUE,
+        "logo-icon-name", "elephant-logo",
         "authors", authors,
         NULL);
 }
@@ -491,6 +496,10 @@ int main(int argc, char **argv)
 #endif
     gtk_init(&argc, &argv);
     g_set_application_name("Elephant");
+    /* Run from the source folder, before installing: use its icons. */
+    if (g_file_test("data/icons/hicolor", G_FILE_TEST_IS_DIR))
+        gtk_icon_theme_append_search_path(gtk_icon_theme_get_default(), "data/icons");
+    gtk_window_set_default_icon_name("elephant");
 
     config_load();
     theme_init();

@@ -1,2 +1,4 @@
 elephant
 src/*.o
+.installed-prefix
+slackbuild/*.tar.gz
