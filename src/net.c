@@ -17,11 +17,13 @@
 
 #define CACHE_MAX_AGE_DAYS 7
 
-typedef enum { JOB_API, JOB_IMAGE } JobKind;
+typedef enum { JOB_API, JOB_IMAGE, JOB_UPLOAD } JobKind;
 
 typedef struct {
     JobKind kind;
     char *method, *url, *token, *form;
+    char *path, *description;          /* uploads */
+    void *mime;                        /* curl_mime of an upload */
     int max_w, max_h;
     NetCallback cb;
     NetPixbufCallback pcb;
@@ -100,7 +102,21 @@ static NetResp *perform_api(Job *j)
     hdr = curl_slist_append(hdr, "Accept: application/json");
     curl_easy_setopt(c, CURLOPT_HTTPHEADER, hdr);
 
-    if (strcmp(j->method, "POST") == 0)
+    if (j->kind == JOB_UPLOAD) {
+        /* multipart/form-data: the file and its description */
+        curl_mime *mime = curl_mime_init(c);
+        curl_mimepart *part = curl_mime_addpart(mime);
+        curl_mime_name(part, "file");
+        curl_mime_filedata(part, j->path);
+        if (j->description && *j->description) {
+            part = curl_mime_addpart(mime);
+            curl_mime_name(part, "description");
+            curl_mime_data(part, j->description, CURL_ZERO_TERMINATED);
+        }
+        curl_easy_setopt(c, CURLOPT_MIMEPOST, mime);
+        curl_easy_setopt(c, CURLOPT_TIMEOUT, 600L);   /* videos take time */
+        j->mime = mime;
+    } else if (strcmp(j->method, "POST") == 0)
         curl_easy_setopt(c, CURLOPT_POSTFIELDS, j->form ? j->form : "");
     else if (strcmp(j->method, "GET") != 0) {
         curl_easy_setopt(c, CURLOPT_CUSTOMREQUEST, j->method);
@@ -122,6 +138,10 @@ static NetResp *perform_api(Job *j)
 
     r->len = body->len;
     r->body = g_string_free(body, FALSE);
+    if (j->mime) {
+        curl_mime_free(j->mime);
+        j->mime = NULL;
+    }
     curl_slist_free_all(hdr);
     curl_easy_cleanup(c);
     return r;
@@ -198,6 +218,8 @@ static void job_free(Job *j)
     g_free(j->url);
     g_free(j->token);
     g_free(j->form);
+    g_free(j->path);
+    g_free(j->description);
     g_free(j);
 }
 
@@ -205,7 +227,7 @@ static gboolean deliver(gpointer p)
 {
     Job *j = p;
 
-    if (j->kind == JOB_API) {
+    if (j->kind == JOB_API || j->kind == JOB_UPLOAD) {
         if (j->out) {
             *j->out = j->resp;
             *j->done = TRUE;
@@ -307,6 +329,24 @@ NetResp *net_request_sync(const char *method, const char *url,
     NetResp *resp = NULL;
     Job *j = api_job(method, url, token, form);
 
+    j->done = &done;
+    j->out = &resp;
+    g_thread_pool_push(api_pool, j, NULL);
+    while (!done)
+        g_main_context_iteration(NULL, TRUE);
+    return resp;
+}
+
+NetResp *net_upload_sync(const char *url, const char *token,
+                         const char *path, const char *description)
+{
+    gboolean done = FALSE;
+    NetResp *resp = NULL;
+    Job *j = api_job("POST", url, token, NULL);
+
+    j->kind = JOB_UPLOAD;
+    j->path = g_strdup(path);
+    j->description = g_strdup(description);
     j->done = &done;
     j->out = &resp;
     g_thread_pool_push(api_pool, j, NULL);

@@ -8,6 +8,7 @@
 #include "common.h"
 #include "account.h"
 #include "app.h"
+#include "compose.h"
 #include "config.h"
 #include "emoji.h"
 #include "net.h"
@@ -48,6 +49,8 @@ static GtkWidget *view_items[2]; /* View > Posts: classic, styled */
 static GtkWidget *theme_items[3];/* View > Colors: system, light, dark */
 static gboolean   syncing_menus; /* ignore "toggled" while we set them */
 
+static gboolean column_visible(int i);
+
 /* ------------------------------------------------------------- helpers */
 
 void elephant_trim_memory(void)
@@ -87,6 +90,15 @@ void app_open_link(const char *uri)
         app_status(_("Could not run \"%s\": %s"), config.browser, err->message);
         g_error_free(err);
     }
+}
+
+void app_posted(void)
+{
+    /* the new post shows up in Home (and in This server, if public) */
+    int i;
+    for (i = 0; i < N_COLUMNS; i++)
+        if (column_visible(i) && COLUMNS[i].kind == TIMELINE_STATUSES)
+            timeline_refresh(columns[i]);
 }
 
 void app_play_media(const char *uri)
@@ -293,6 +305,11 @@ static void do_about(void)
         NULL);
 }
 
+static void do_compose(void)
+{
+    compose_show();
+}
+
 static void do_quit(void)
 {
     gtk_main_quit();
@@ -347,16 +364,6 @@ static void radio_submenu(GtkWidget *menu, const char *label, const char *const 
     }
 }
 
-static void tool_button(GtkWidget *bar, const char *icon, const char *stock,
-                        const char *label, const char *tip, GCallback cb)
-{
-    GtkWidget *img = theme_action_image(icon, stock, GTK_ICON_SIZE_LARGE_TOOLBAR);
-    GtkToolItem *b = gtk_tool_button_new(img, label);
-    gtk_tool_item_set_tooltip_text(b, tip);
-    g_signal_connect(b, "clicked", cb, NULL);
-    gtk_toolbar_insert(GTK_TOOLBAR(bar), b, -1);
-}
-
 static GtkWidget *build_login_page(void)
 {
     GtkWidget *align = gtk_alignment_new(0.5, 0.4, 0, 0);
@@ -403,7 +410,7 @@ static GtkWidget *build_deck(void)
 static void build_window(void)
 {
     GtkAccelGroup *accel = gtk_accel_group_new();
-    GtkWidget *vbox, *bar, *menu, *toolbar;
+    GtkWidget *vbox, *bar, *menu, *top, *post_btn;
     GdkScreen *scr = gdk_screen_get_default();
     int i, shown = 0, w, h;
 
@@ -424,6 +431,9 @@ static void build_window(void)
 
     bar = gtk_menu_bar_new();
     menu = submenu(bar, _("_File"));
+    menu_item(menu, NULL, _("_New post…"), G_CALLBACK(do_compose),
+              accel, GDK_n, GDK_CONTROL_MASK);
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
     menu_item(menu, GTK_STOCK_REFRESH, _("_Refresh"), G_CALLBACK(do_refresh),
               accel, GDK_F5, 0);
     menu_item(menu, GTK_STOCK_GOTO_TOP, _("Go to _top"), G_CALLBACK(do_top),
@@ -455,15 +465,25 @@ static void build_window(void)
     logout_item = menu_item(menu, NULL, _("Log _out"), G_CALLBACK(do_logout), accel, 0, 0);
     menu = submenu(bar, _("_Help"));
     menu_item(menu, GTK_STOCK_ABOUT, _("_About"), G_CALLBACK(do_about), accel, 0, 0);
-    gtk_box_pack_start(GTK_BOX(vbox), bar, FALSE, FALSE, 0);
 
-    toolbar = gtk_toolbar_new();
-    gtk_toolbar_set_style(GTK_TOOLBAR(toolbar), GTK_TOOLBAR_BOTH);
-    tool_button(toolbar, "elephant-refresh", GTK_STOCK_REFRESH, _("Refresh"),
-                _("Look for new posts (F5)"), G_CALLBACK(do_refresh));
-    tool_button(toolbar, "elephant-go-top", GTK_STOCK_GOTO_TOP, _("Top"),
-                _("Go to the newest post (Ctrl+Home)"), G_CALLBACK(do_top));
-    gtk_box_pack_start(GTK_BOX(vbox), toolbar, FALSE, FALSE, 0);
+    /* No toolbar: Refresh and Top are on every column. The menu and the
+     * "New post" button share one row, so the columns get the height. */
+    top = gtk_hbox_new(FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(top), bar, TRUE, TRUE, 0);
+    post_btn = gtk_button_new();
+    {
+        GtkWidget *l = gtk_label_new(NULL);
+        char *m = emoji_markup(_("\xe2\x9c\x8f\xef\xb8\x8f New post"));
+        gtk_label_set_markup(GTK_LABEL(l), m);
+        g_free(m);
+        gtk_container_add(GTK_CONTAINER(post_btn), l);
+    }
+    gtk_button_set_relief(GTK_BUTTON(post_btn), GTK_RELIEF_HALF);
+    gtk_button_set_focus_on_click(GTK_BUTTON(post_btn), FALSE);
+    gtk_widget_set_tooltip_text(post_btn, _("Write a new post (Ctrl+N)"));
+    g_signal_connect(post_btn, "clicked", G_CALLBACK(do_compose), NULL);
+    gtk_box_pack_start(GTK_BOX(top), post_btn, FALSE, FALSE, 2);
+    gtk_box_pack_start(GTK_BOX(vbox), top, FALSE, FALSE, 0);
 
     pages = gtk_notebook_new();
     gtk_notebook_set_show_tabs(GTK_NOTEBOOK(pages), FALSE);

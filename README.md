@@ -25,14 +25,16 @@ Elephant no baja esa página: le pide al servidor solo los datos (en JSON) y
 los muestra con GTK2, igual que un cliente de correo muestra los mails. Así
 funcionan también Tusky en Android o Tokodon en KDE.
 
-## Qué hace (versión 0.1.2)
+## Qué hace (versión 0.1.3)
 
 **Columnas**
 - **Inicio**, **Notificaciones**, **Este servidor**, **Federada** y
   **Explorar** (publicaciones en tendencia), una al lado de la otra. Se
   eligen en el menú **View**; las que ocultás no usan memoria ni red.
 - Cada columna tiene su botón de actualizar y de ir arriba; **F5**
-  actualiza todas. Se actualizan solas (las notificaciones cada 2 minutos y
+  actualiza todas. No hay barra de herramientas: el menú y el botón
+  **✏️ New post** comparten una sola fila, así las columnas tienen toda la
+  altura. Se actualizan solas (las notificaciones cada 2 minutos y
   las líneas de tiempo cada 5, configurable) cuando estás arriba de todo,
   así no se mueve lo que estás leyendo.
 - "Load older posts" al final de cada columna trae las anteriores.
@@ -60,14 +62,31 @@ funcionan también Tusky en Android o Tokodon en KDE.
 - Notificaciones con su motivo: "★ Ana favorited your post", "+ Ana
   followed you", "@ Ana mentioned you", etc.
 
+**Publicar** (botón ✏️ New post o Ctrl+N)
+- Contador de caracteres con el límite de tu servidor, contando como
+  Mastodon (cada enlace vale 23 y una mención de otro servidor cuenta
+  solo `@nombre`).
+- **Autocompletado**: al escribir `@an…` aparece una lista con las cuentas
+  que coinciden, y con `#ast…`, los hashtags; se elige con las flechas y
+  Enter o Tab (Esc la cierra).
+- Advertencia de contenido (⚠️ CW), visibilidad (pública, pública
+  silenciosa, solo seguidores o mención privada) e idioma.
+- 📊 **Encuesta**: hasta 4 opciones (o lo que permita el servidor),
+  duración de 5 minutos a 7 días y elección múltiple.
+- 📎 **Adjuntos**: hasta 4 imágenes, videos o audios, cada uno con su
+  descripción (texto alternativo), y la marca de contenido sensible.
+  Elephant espera a que el servidor termine de procesar los videos.
+- **Ctrl+Enter** publica; si cerrás con texto escrito, pregunta antes de
+  descartarlo. Al publicar, se actualiza la columna Inicio.
+
 **Aspecto**
 - **View → Posts**: *Classic* (simple y plano, con líneas entre las
   publicaciones) o *Styled* (tarjetas redondeadas y avatares con esquinas
   redondeadas).
 - **View → Colors**: *System* (tu tema GTK), *Light* y *Dark*, con los
   colores de la web de Mastodon. Cambian en el momento y no gastan memoria.
-  Los íconos de Refresh y Top son propios y a color, así se ven con
-  cualquier tema.
+  Los íconos de actualizar e ir arriba de cada columna son propios y a
+  color, así se ven con cualquier tema.
 
 **Preferencias** (Edit → Preferences, Ctrl+,)
 - Miniaturas: siempre, al hacer clic o nunca.
@@ -86,8 +105,8 @@ funcionan también Tusky en Android o Tokodon en KDE.
 La interfaz está en inglés por ahora; las traducciones (empezando por el
 español) llegan en la 0.5.
 
-Por ahora es **solo para leer**: escribir, responder, dar boost y favorito
-llegan en la 0.2 (ver la hoja de ruta).
+Todavía falta responder, dar boost y favorito y ver hilos: llegan en la
+0.2 (ver la hoja de ruta).
 
 ## Dependencias
 
@@ -136,7 +155,7 @@ cd elephant
 ./install.sh --package
 ```
 
-Eso usa `slackbuild/build-all.sh`: arma `elephant-0.1.2.tar.gz` con el
+Eso usa `slackbuild/build-all.sh`: arma `elephant-0.1.3.tar.gz` con el
 código, corre `slackbuild/elephant.SlackBuild` y lo instala con
 `upgradepkg`. El paquete queda en `/tmp`. El SlackBuild detecta solo si la
 máquina es i586/i686 (32 bits) o x86_64, y también sirve suelto, al estilo
@@ -195,7 +214,7 @@ elephant
    copiá el código que te muestra.
 3. Pegalo en Elephant y **Log in**.
 
-Atajos: **F5** actualiza todo, **Ctrl+Home** va arriba en todas las
+Atajos: **Ctrl+N** abre una publicación nueva, **F5** actualiza todo, **Ctrl+Home** va arriba en todas las
 columnas, **Ctrl+,** abre las preferencias y **Ctrl+Q** sale.
 
 En el visor de imágenes: **rueda** para el zoom, **arrastrar** para
@@ -256,13 +275,13 @@ Iniciá sesión en `http://127.0.0.1:8099` con el código `GOODCODE`.
 
 ## Hoja de ruta
 
-1. **0.2, participar**: escribir publicaciones (con CW y visibilidad),
-   responder, boost, favorito y marcador; ver un hilo completo; marcar
-   notificaciones como leídas.
+1. **0.2, participar**: responder, boost, favorito y marcador; ver un hilo
+   completo; marcar notificaciones como leídas. (Publicar, con encuestas,
+   adjuntos y autocompletado, ya está.)
 2. **Búsqueda y tendencias**: buscar cuentas, hashtags y publicaciones, y en
    Explorar las pestañas Publicaciones, Etiquetas, Personas y Noticias.
 3. **0.3, explorar**: perfiles, seguir y dejar de seguir, columnas de
-   hashtag y de lista, subir imágenes con texto alternativo, encuestas.
+   hashtag y de lista, ver y votar encuestas.
 4. **0.4, tiempo real**: streaming, notificaciones del escritorio,
    filtros, emojis propios de cada servidor.
 5. **0.5**: varias cuentas, ordenar columnas, traducciones de la interfaz.
@@ -280,9 +299,9 @@ la izquierda, sombra suave y contorno fino):
   perfil sosteniendo una publicación con la trompa. Va en *Help → About* y
   en este README.
 
-En el mismo archivo están los íconos de las acciones (`elephant-refresh` y
-`elephant-go-top`, de 16 a 32 px), propios y a color para que se vean con
-cualquier tema.
+En el mismo archivo están los íconos de las acciones de cada columna
+(`elephant-refresh` y `elephant-go-top`, de 16 a 32 px), propios y a color
+para que se vean con cualquier tema.
 
 Para retocarlos se edita ese archivo y se corre `make icons` (necesita
 `rsvg-convert`).

@@ -24,7 +24,7 @@ PKG_LIBS   != pkg-config --libs $(PKGS)
 WARN      = -Wall -Wextra -Wno-unused-parameter -Wno-deprecated-declarations
 ALL_CFLAGS = -std=gnu99 $(WARN) $(CFLAGS) $(PKG_CFLAGS) -DELEPHANT_DATADIR=\"$(DATADIR)\"
 
-OBJS = src/account.o src/api.o src/config.o src/emoji.o src/html.o src/main.o src/theme.o \
+OBJS = src/account.o src/api.o src/compose.o src/config.o src/emoji.o src/html.o src/main.o src/theme.o \
        src/net.o src/post.o src/prefs.o src/timeline.o src/viewer.o
 
 ICON_SIZES = 16 22 24 32 48 64 128 256
@@ -44,7 +44,7 @@ $(APP): $(OBJS)
 
 $(OBJS): src/common.h src/net.h src/api.h src/html.h src/config.h \
          src/account.h src/app.h src/post.h src/timeline.h src/viewer.h \
-         src/theme.h src/prefs.h src/emoji.h
+         src/theme.h src/prefs.h src/emoji.h src/compose.h
 
 icons:
 	python3 data/icons/make_icons.py

@@ -30,6 +30,11 @@ void net_request(const char *method, const char *url, const char *token,
 NetResp *net_request_sync(const char *method, const char *url,
                           const char *token, const char *form);
 
+/* Uploads a file as multipart/form-data (field "file", plus
+ * "description" if given), waiting while keeping the GUI alive. */
+NetResp *net_upload_sync(const char *url, const char *token,
+                         const char *path, const char *description);
+
 /* Downloads (or reads from the disk cache) an image and decodes it,
  * scaled to fit max_w x max_h, in a worker thread. */
 void net_image(const char *url, int max_w, int max_h,

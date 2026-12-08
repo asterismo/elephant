@@ -82,6 +82,20 @@ def status(sid):
 
 
 TIMELINE = list(range(1100, 1000, -1))   # newest first
+MEDIA_N = [100]
+PENDING = {}
+PEOPLE = [("ana", "Ana Pérez 🇺🇾"), ("anibal", "Aníbal"), ("ana@astrodon.social", "Ana (astro)"),
+          ("lucia", "Lucía"), ("luchuco", "Luchuco Cadáver"), ("observatorio", "Observatorio 🔭")]
+TAGS = ["astro", "astronomia", "astrophotography", "astrofotografia", "luna", "jupiter"]
+
+
+def search(q, kind):
+    if kind == "hashtags":
+        return {"accounts": [], "statuses": [],
+                "hashtags": [{"name": t} for t in TAGS if t.startswith(q)][:6]}
+    return {"hashtags": [], "statuses": [],
+            "accounts": [{"acct": a, "display_name": n} for a, n in PEOPLE
+                         if a.startswith(q) or n.lower().startswith(q)][:6]}
 
 
 class H(BaseHTTPRequestHandler):
@@ -96,14 +110,40 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def form(self):
+    def raw(self):
         n = int(self.headers.get("Content-Length") or 0)
-        return dict(urllib.parse.parse_qsl(self.rfile.read(n).decode()))
+        return self.rfile.read(n)
+
+    def form(self):
+        return dict(urllib.parse.parse_qsl(self.raw().decode()))
 
     def authed(self):
         return self.headers.get("Authorization") == "Bearer tok"
 
     def do_POST(self):
+        if self.path == "/api/v2/media":
+            body = self.raw()
+            if not self.authed():
+                return self.send(401, {"error": "The access token is invalid"})
+            MEDIA_N[0] += 1
+            mid = str(MEDIA_N[0])
+            video = b"video/" in body or b".mp4" in body
+            desc = ""
+            if b'name="description"' in body:
+                desc = body.split(b'name="description"', 1)[1].split(b"\r\n\r\n", 1)[1].split(b"\r\n--", 1)[0].decode()
+            sys.stderr.write(f"MOCK UPLOAD id={mid} bytes={len(body)} video={video} description={desc!r}\n")
+            PENDING[mid] = 2 if video else 0
+            return self.send(202 if video else 200,
+                             {"id": mid, "type": "video" if video else "image",
+                              "url": None if video else f"{BASE}/media/photo0.png", "description": desc})
+        if self.path == "/api/v1/statuses":
+            pairs = urllib.parse.parse_qsl(self.raw().decode())
+            sys.stderr.write("MOCK POSTED " + json.dumps(pairs, ensure_ascii=False) + "\n")
+            if not self.authed():
+                return self.send(401, {"error": "The access token is invalid"})
+            top = TIMELINE[0] + 1
+            TIMELINE.insert(0, top)
+            return self.send(200, status(top))
         f = self.form()
         if self.path == "/api/v1/apps":
             assert f.get("redirect_uris") == "urn:ietf:wg:oauth:2.0:oob", f
@@ -140,6 +180,17 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {"newest": TIMELINE[0]})
         if not self.authed():
             return self.send(401, {"error": "The access token is invalid"})
+        if u.path == "/api/v2/instance":
+            return self.send(200, {"configuration": {"statuses": {"max_characters": 500, "max_media_attachments": 4},
+                                                     "polls": {"max_options": 4, "max_characters_per_option": 50}}})
+        if u.path.startswith("/api/v1/media/"):
+            mid = u.path.rsplit("/", 1)[1]
+            if PENDING.get(mid, 0) > 0:
+                PENDING[mid] -= 1
+                return self.send(206, {"id": mid, "url": None})
+            return self.send(200, {"id": mid, "url": f"{BASE}/media/photo0.png"})
+        if u.path == "/api/v2/search":
+            return self.send(200, search(q.get("q", "").lower(), q.get("type")))
         if u.path == "/api/v1/accounts/verify_credentials":
             return self.send(200, {"id": "1", "acct": "santiago", "display_name": "Santiago"})
         if u.path == "/api/v1/timelines/home":

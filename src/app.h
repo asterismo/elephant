@@ -17,6 +17,9 @@ void app_status(const char *fmt, ...) G_GNUC_PRINTF(1, 2);
 /* Opens a web link with the configured browser. */
 void app_open_link(const char *uri);
 
+/* Called after a post is published: refreshes the Home column. */
+void app_posted(void);
+
 /* Plays a video/audio URL with the configured media player. */
 void app_play_media(const char *uri);
 

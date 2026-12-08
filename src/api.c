@@ -205,6 +205,69 @@ GPtrArray *api_parse_notifications(const char *json, char **err)
     return arr;
 }
 
+static int path_int(json_object *o, const char *a, const char *b, const char *c, int def)
+{
+    json_object *v = o;
+    const char *keys[3];
+    int i;
+
+    keys[0] = a; keys[1] = b; keys[2] = c;
+    for (i = 0; i < 3 && keys[i]; i++)
+        if (!v || !json_object_object_get_ex(v, keys[i], &v))
+            return def;
+    return v && json_object_is_type(v, json_type_int) ? json_object_get_int(v) : def;
+}
+
+void api_parse_instance(const char *json, InstanceLimits *l)
+{
+    json_object *root = json ? json_tokener_parse(json) : NULL;
+
+    l->max_chars = 500;
+    l->max_media = 4;
+    l->poll_max_options = 4;
+    l->poll_option_chars = 50;
+    if (!root)
+        return;
+    l->max_chars = path_int(root, "configuration", "statuses", "max_characters", l->max_chars);
+    /* Pleroma/Akkoma */
+    l->max_chars = path_int(root, "max_toot_chars", NULL, NULL, l->max_chars);
+    l->max_media = path_int(root, "configuration", "statuses", "max_media_attachments", l->max_media);
+    l->poll_max_options = path_int(root, "configuration", "polls", "max_options", l->poll_max_options);
+    l->poll_option_chars = path_int(root, "configuration", "polls", "max_characters_per_option",
+                                    l->poll_option_chars);
+    json_object_put(root);
+}
+
+GPtrArray *api_parse_suggestions(const char *json, gboolean hashtags)
+{
+    json_object *root = json ? json_tokener_parse(json) : NULL;
+    json_object *list;
+    GPtrArray *out = g_ptr_array_new_with_free_func(g_free);
+    size_t i, n;
+
+    if (!root)
+        return out;
+    list = get_obj(root, hashtags ? "hashtags" : "accounts", json_type_array);
+    n = list ? json_object_array_length(list) : 0;
+    for (i = 0; i < n; i++) {
+        json_object *o = json_object_array_get_idx(list, i);
+        if (hashtags) {
+            char *name = dup_str(o, "name");
+            if (name)
+                g_ptr_array_add(out, name);
+        } else {
+            char *acct = dup_str(o, "acct");
+            char *dn = dup_str(o, "display_name");
+            if (acct)
+                g_ptr_array_add(out, g_strdup_printf("%s\t%s", acct, dn ? dn : ""));
+            g_free(acct);
+            g_free(dn);
+        }
+    }
+    json_object_put(root);
+    return out;
+}
+
 char *api_get_string(const char *json, const char *key)
 {
     json_object *root = json ? json_tokener_parse(json) : NULL;

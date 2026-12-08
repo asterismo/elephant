@@ -46,6 +46,22 @@ void status_free(Status *s);
 /* Parses a JSON array of notifications (GET /api/v1/notifications). */
 GPtrArray *api_parse_notifications(const char *json, char **err);
 
+/* Limits of the server for new posts (GET /api/v2/instance). */
+typedef struct {
+    int max_chars;          /* characters per post (500 on Mastodon) */
+    int max_media;          /* attachments per post (4) */
+    int poll_max_options;   /* options per poll (4) */
+    int poll_option_chars;  /* characters per option (50) */
+} InstanceLimits;
+
+/* Fills *l from the /api/v2/instance (or v1) JSON; keeps the defaults
+ * for what is missing. */
+void api_parse_instance(const char *json, InstanceLimits *l);
+
+/* Suggestions for autocompletion from GET /api/v2/search: each item is
+ * "acct\tDisplay name" for accounts, or "tag" for hashtags. */
+GPtrArray *api_parse_suggestions(const char *json, gboolean hashtags);
+
 /* Reads a string member of a JSON object body ({"key": "..."}). */
 char *api_get_string(const char *json, const char *key);
 
