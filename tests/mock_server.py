@@ -3,7 +3,8 @@
 
     python3 tests/mock_server.py [port] [media_dir]
 
-OAuth: the only valid authorization code is GOODCODE; the token is "tok".
+OAuth: valid authorization codes are GOODCODE (token "tok", @santiago) and
+GOODCODE2 (token "tok2", @roland, another Home).
 GET /_add?n=5 adds n new posts to the home timeline.
 """
 import json
@@ -54,7 +55,7 @@ def status(sid):
     s["favourites_count"] += 1 if sid in FAV else 0
     s["reblogs_count"] += 1 if sid in REB else 0
     s["mentions"] = [{"acct": "ana"}, {"acct": "santiago"}, {"acct": "lucia@astrodon.social"}]
-    s["visibility"] = "private" if sid % 13 == 0 else "public"
+    s["visibility"] = "direct" if sid % 17 == 0 else "private" if sid % 13 == 0 else "public"
     s["quotes_count"] = sid % 4
     s["quote_approval"] = {"automatic": ["public"], "manual": [],
                            "current_user": "denied" if sid % 13 == 0 else
@@ -131,7 +132,10 @@ class H(BaseHTTPRequestHandler):
         return dict(urllib.parse.parse_qsl(self.raw().decode()))
 
     def authed(self):
-        return self.headers.get("Authorization") == "Bearer tok"
+        return self.headers.get("Authorization") in ("Bearer tok", "Bearer tok2")
+
+    def second(self):   # the second test account (code GOODCODE2)
+        return self.headers.get("Authorization") == "Bearer tok2"
 
     def do_POST(self):
         if self.path == "/api/v2/media":
@@ -174,6 +178,8 @@ class H(BaseHTTPRequestHandler):
             assert f.get("redirect_uris") == "urn:ietf:wg:oauth:2.0:oob", f
             return self.send(200, {"client_id": "cid", "client_secret": "csecret"})
         if self.path == "/oauth/token":
+            if f.get("code") == "GOODCODE2" and f.get("client_secret") == "csecret":
+                return self.send(200, {"access_token": "tok2", "token_type": "Bearer"})
             if f.get("code") == "GOODCODE" and f.get("client_secret") == "csecret":
                 return self.send(200, {"access_token": "tok", "token_type": "Bearer"})
             return self.send(400, {"error": "invalid_grant",
@@ -217,10 +223,16 @@ class H(BaseHTTPRequestHandler):
         if u.path == "/api/v2/search":
             return self.send(200, search(q.get("q", "").lower(), q.get("type")))
         if u.path == "/api/v1/accounts/verify_credentials":
-            return self.send(200, {"id": "1", "acct": "santiago", "display_name": "Santiago"})
+            if self.second():
+                return self.send(200, {"id": "2", "acct": "roland", "display_name": "Roland",
+                                       "avatar_static": f"{BASE}/media/avatar3.png"})
+            return self.send(200, {"id": "1", "acct": "santiago", "display_name": "Santiago",
+                                   "avatar_static": f"{BASE}/media/avatar1.png"})
         if u.path == "/api/v1/timelines/home":
             limit = int(q.get("limit", 20))
             ids = TIMELINE
+            if self.second():
+                ids = list(range(5040, 5000, -1))
             if "max_id" in q:
                 ids = [i for i in ids if i < int(q["max_id"])][:limit]
             elif "min_id" in q:
@@ -260,6 +272,8 @@ class H(BaseHTTPRequestHandler):
                 n["account"]["url"] = f"{BASE}/@{n['account']['acct']}"
                 if t not in ("follow", "follow_request", "admin.sign_up"):
                     n["status"] = status(i + 6000 if i % 9 != 3 else i + 6001)
+                    if t == "mention" and i % 20 == 0:   # a private message
+                        n["status"]["visibility"] = "direct"
                 out.append(n)
             return self.send(200, out)
         self.send(404, {"error": "Not found"})

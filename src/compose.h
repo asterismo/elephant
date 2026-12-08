@@ -7,6 +7,9 @@
 /* Opens the window (or brings it to the front if it is already open). */
 void compose_show(void);
 
+/* TRUE while the window is open (the account cannot change then). */
+gboolean compose_is_open(void);
+
 /* What a reply needs to know about the post it answers. */
 typedef struct {
     const char *id;          /* status being answered */

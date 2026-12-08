@@ -4,7 +4,7 @@
  * Login uses OAuth 2 with an out-of-band code: Elephant registers itself
  * on the server, the user authorizes it in a browser and pastes the code.
  * The password never goes through Elephant. The token is stored in
- * ~/.config/elephant/account.ini with mode 0600.
+ * ~/.config/elephant/accounts.ini (one group per account) with mode 0600.
  */
 #include "common.h"
 #include "account.h"
@@ -21,9 +21,9 @@
 #define REDIRECT_URI "urn:ietf:wg:oauth:2.0:oob"
 #define SCOPES       "read write follow"
 
-static char *account_path(void)
+static char *store_path(const char *name)
 {
-    return g_build_filename(g_get_user_config_dir(), "elephant", "account.ini", NULL);
+    return g_build_filename(g_get_user_config_dir(), "elephant", name, NULL);
 }
 
 void account_free(Account *a)
@@ -38,53 +38,60 @@ void account_free(Account *a)
         g_free(a->token);
     }
     g_free(a->acct);
+    g_free(a->avatar);
     g_free(a);
 }
 
-Account *account_load(void)
+/* The group of an account in accounts.ini: its user@host. */
+static const char *group_of(const Account *a)
 {
-    char *path = account_path();
-    GKeyFile *kf = g_key_file_new();
-    Account *a = NULL;
+    return a->acct && *a->acct ? a->acct : a->instance;
+}
 
-    if (g_key_file_load_from_file(kf, path, G_KEY_FILE_NONE, NULL)) {
-        a = g_new0(Account, 1);
-        a->instance = g_key_file_get_string(kf, "account", "instance", NULL);
-        a->client_id = g_key_file_get_string(kf, "account", "client_id", NULL);
-        a->client_secret = g_key_file_get_string(kf, "account", "client_secret", NULL);
-        a->token = g_key_file_get_string(kf, "account", "token", NULL);
-        a->acct = g_key_file_get_string(kf, "account", "acct", NULL);
-        if (!a->instance || !a->token) {
-            account_free(a);
-            a = NULL;
-        }
+static Account *read_group(GKeyFile *kf, const char *g)
+{
+    Account *a = g_new0(Account, 1);
+    a->instance = g_key_file_get_string(kf, g, "instance", NULL);
+    a->client_id = g_key_file_get_string(kf, g, "client_id", NULL);
+    a->client_secret = g_key_file_get_string(kf, g, "client_secret", NULL);
+    a->token = g_key_file_get_string(kf, g, "token", NULL);
+    a->acct = g_key_file_get_string(kf, g, "acct", NULL);
+    a->avatar = g_key_file_get_string(kf, g, "avatar", NULL);
+    if (a->avatar && !*a->avatar) {
+        g_free(a->avatar);
+        a->avatar = NULL;
     }
-    g_key_file_free(kf);
-    g_free(path);
+    if (!a->instance || !a->token || !*a->token) {
+        account_free(a);
+        return NULL;
+    }
     return a;
 }
 
-gboolean account_save(const Account *a, GError **err)
+static void write_group(GKeyFile *kf, const Account *a)
 {
-    char *path = account_path();
+    const char *g = group_of(a);
+    g_key_file_set_string(kf, g, "instance", a->instance);
+    g_key_file_set_string(kf, g, "client_id", a->client_id ? a->client_id : "");
+    g_key_file_set_string(kf, g, "client_secret", a->client_secret ? a->client_secret : "");
+    g_key_file_set_string(kf, g, "token", a->token);
+    g_key_file_set_string(kf, g, "acct", a->acct ? a->acct : "");
+    g_key_file_set_string(kf, g, "avatar", a->avatar ? a->avatar : "");
+}
+
+/* Writes accounts.ini, created 0600 from the start: the tokens are never
+ * world-readable. */
+static gboolean write_store(GKeyFile *kf, GError **err)
+{
+    char *path = store_path("accounts.ini");
     char *dir = g_path_get_dirname(path);
     char *tmp = g_strconcat(path, ".tmp", NULL);
-    GKeyFile *kf = g_key_file_new();
-    char *data;
     gsize len;
+    char *data = g_key_file_to_data(kf, &len, NULL);
     gboolean ok = FALSE;
     int fd;
 
-    g_key_file_set_string(kf, "account", "instance", a->instance);
-    g_key_file_set_string(kf, "account", "client_id", a->client_id ? a->client_id : "");
-    g_key_file_set_string(kf, "account", "client_secret",
-                          a->client_secret ? a->client_secret : "");
-    g_key_file_set_string(kf, "account", "token", a->token);
-    g_key_file_set_string(kf, "account", "acct", a->acct ? a->acct : "");
-    data = g_key_file_to_data(kf, &len, NULL);
-
     g_mkdir_with_parents(dir, 0700);
-    /* Created 0600 from the start: the token is never world-readable. */
     fd = g_open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0600);
     if (fd >= 0) {
         ok = write(fd, data, len) == (ssize_t)len;
@@ -95,21 +102,108 @@ gboolean account_save(const Account *a, GError **err)
             g_unlink(tmp);
     }
     if (!ok)
-        g_set_error(err, G_FILE_ERROR, G_FILE_ERROR_FAILED,
-                    _("Could not save %s"), path);
-
+        g_set_error(err, G_FILE_ERROR, G_FILE_ERROR_FAILED, _("Could not save %s"), path);
     memset(data, 0, len);
     g_free(data);
-    g_key_file_free(kf);
     g_free(tmp);
     g_free(dir);
     g_free(path);
     return ok;
 }
 
+/* Opens accounts.ini. Versions up to 0.1.5 kept one account in
+ * account.ini: it is moved here the first time. */
+static GKeyFile *open_store(void)
+{
+    char *path = store_path("accounts.ini");
+    GKeyFile *kf = g_key_file_new();
+
+    if (!g_key_file_load_from_file(kf, path, G_KEY_FILE_KEEP_COMMENTS, NULL)) {
+        char *old_path = store_path("account.ini");
+        GKeyFile *old = g_key_file_new();
+        g_key_file_free(kf);
+        kf = g_key_file_new();
+        if (g_key_file_load_from_file(old, old_path, G_KEY_FILE_NONE, NULL)) {
+            Account *a = read_group(old, "account");
+            if (a) {
+                write_group(kf, a);
+                g_key_file_set_string(kf, "elephant", "current", group_of(a));
+                if (write_store(kf, NULL))
+                    g_unlink(old_path);
+                account_free(a);
+            }
+        }
+        g_key_file_free(old);
+        g_free(old_path);
+    }
+    g_free(path);
+    return kf;
+}
+
+GPtrArray *account_load_all(int *current)
+{
+    GKeyFile *kf = open_store();
+    GPtrArray *list = g_ptr_array_new_with_free_func((GDestroyNotify)account_free);
+    char *cur = g_key_file_get_string(kf, "elephant", "current", NULL);
+    char **groups = g_key_file_get_groups(kf, NULL);
+    int i;
+
+    *current = -1;
+    for (i = 0; groups && groups[i]; i++) {
+        Account *a;
+        if (strcmp(groups[i], "elephant") == 0)
+            continue;
+        a = read_group(kf, groups[i]);
+        if (!a)
+            continue;
+        if (cur && strcmp(cur, groups[i]) == 0)
+            *current = (int)list->len;
+        g_ptr_array_add(list, a);
+    }
+    if (*current < 0 && list->len)
+        *current = 0;
+    g_strfreev(groups);
+    g_free(cur);
+    g_key_file_free(kf);
+    return list;
+}
+
+Account *account_load(void)
+{
+    int cur;
+    GPtrArray *list = account_load_all(&cur);
+    Account *a = NULL;
+
+    if (cur >= 0) {
+        a = g_ptr_array_index(list, cur);
+        list->pdata[cur] = NULL;   /* keep it out of the free */
+    }
+    g_ptr_array_free(list, TRUE);
+    return a;
+}
+
+gboolean account_save(const Account *a, GError **err)
+{
+    GKeyFile *kf = open_store();
+    gboolean ok;
+
+    write_group(kf, a);
+    ok = write_store(kf, err);
+    g_key_file_free(kf);
+    return ok;
+}
+
+void account_set_current(const Account *a)
+{
+    GKeyFile *kf = open_store();
+    g_key_file_set_string(kf, "elephant", "current", group_of(a));
+    write_store(kf, NULL);
+    g_key_file_free(kf);
+}
+
 void account_forget(Account *a)
 {
-    char *path = account_path();
+    GKeyFile *kf;
 
     /* Ask the server to revoke the token; we do not wait for the answer. */
     if (a && a->token && a->client_id) {
@@ -122,8 +216,12 @@ void account_forget(Account *a)
         g_free(url);
         g_string_free(form, TRUE);
     }
-    g_unlink(path);
-    g_free(path);
+    if (!a)
+        return;
+    kf = open_store();
+    g_key_file_remove_group(kf, group_of(a), NULL);
+    write_store(kf, NULL);
+    g_key_file_free(kf);
 }
 
 char *account_normalize_instance(const char *typed)
@@ -256,6 +354,8 @@ gboolean auth_verify(Account *a, char **err)
                                         : g_strdup_printf("%s@%s", user, host);
             g_free(host);
             g_free(user);
+            g_free(a->avatar);
+            a->avatar = api_get_string(r->body, "avatar_static");
             ok = TRUE;
         } else {
             *err = g_strdup(_("The server sent an unexpected answer"));

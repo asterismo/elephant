@@ -25,7 +25,7 @@ Elephant no baja esa página: le pide al servidor solo los datos (en JSON) y
 los muestra con GTK2, igual que un cliente de correo muestra los mails. Así
 funcionan también Tusky en Android o Tokodon en KDE.
 
-## Qué hace (versión 0.1.5)
+## Qué hace (versión 0.1.6)
 
 **Columnas**
 - **Inicio**, **Notificaciones**, **Este servidor**, **Federada** y
@@ -73,6 +73,21 @@ funcionan también Tusky en Android o Tokodon en KDE.
   visibilidad y el mismo CW.
 - Notificaciones con su motivo: "★ Ana favorited your post", "+ Ana
   followed you", "@ Ana mentioned you", etc.
+- Ayuda visual: los **seguidores nuevos** (y pedidos de seguimiento) tienen
+  el fondo levemente **verdoso**, y los **mensajes privados** levemente
+  **rojizo**, en las notificaciones y en las columnas. El tono se mezcla
+  con el color del tema, así que se ve bien en Sistema, Claro y Oscuro.
+
+**Varias cuentas**
+- A la derecha de ✏️ New post hay una pestaña por cuenta, con su avatar.
+  La pestaña apretada es la cuenta que se ve: al cambiar, todas las
+  columnas se cargan de nuevo con la otra cuenta. **Alt+1**, **Alt+2**…
+  también cambian.
+- **+** agrega otra cuenta (del mismo servidor o de otro). Clic derecho en
+  una pestaña: cerrar la sesión de esa cuenta.
+- Solo la cuenta que se ve usa memoria y red. Mientras escribís una
+  publicación no se puede cambiar de cuenta, para que no salga desde la
+  equivocada.
 
 **Publicar** (botón ✏️ New post o Ctrl+N)
 - Contador de caracteres con el límite de tu servidor, contando como
@@ -167,7 +182,7 @@ cd elephant
 ./install.sh --package
 ```
 
-Eso usa `slackbuild/build-all.sh`: arma `elephant-0.1.5.tar.gz` con el
+Eso usa `slackbuild/build-all.sh`: arma `elephant-0.1.6.tar.gz` con el
 código, corre `slackbuild/elephant.SlackBuild` y lo instala con
 `upgradepkg`. El paquete queda en `/tmp`. El SlackBuild detecta solo si la
 máquina es i586/i686 (32 bits) o x86_64, y también sirve suelto, al estilo
@@ -212,7 +227,7 @@ Si se instaló como paquete de Slackware, `uninstall.sh` usa `removepkg`
 `--purge` borra `~/.config/elephant` (**el acceso a tu cuenta** y las
 preferencias) y `~/.cache/elephant` (las imágenes guardadas). Antes de
 borrar muestra la lista y pregunta. Para cortar también el acceso desde el
-servidor, usá antes *Account → Log out*, que revoca el permiso.
+servidor, usá antes *Account → Log out of this account* en cada cuenta, que revoca el permiso.
 
 ## Uso
 
@@ -220,11 +235,15 @@ servidor, usá antes *Account → Log out*, que revoca el permiso.
 elephant
 ```
 
-1. *Account → Log in…*, escribí tu servidor (`mastodon.social`, o tu
+1. *Account → Add account…* (o **Log in…** la primera vez), escribí tu servidor (`mastodon.social`, o tu
    dirección completa `@vos@servidor`) y **Next**.
 2. Se abre la página de tu servidor: iniciá sesión, autorizá a Elephant y
    copiá el código que te muestra.
 3. Pegalo en Elephant y **Log in**.
+
+Para sumar otra cuenta, **+** al lado de las pestañas de cuenta (o
+*Account → Add account…*); se cambia con un clic en la pestaña o con
+**Alt+1**…**Alt+9**.
 
 Atajos: **Ctrl+N** abre una publicación nueva, **F5** actualiza todo, **Ctrl+Home** va arriba en todas las
 columnas, **Ctrl+,** abre las preferencias y **Ctrl+Q** sale.
@@ -267,12 +286,14 @@ grep RssAnon /proc/$(pgrep -x elephant)/status
 | Archivo                          | Contenido                                       |
 |----------------------------------|-------------------------------------------------|
 | `~/.config/elephant/elephant.ini` | preferencias (se puede editar a mano)          |
-| `~/.config/elephant/account.ini`  | servidor y token de acceso (0600)              |
+| `~/.config/elephant/accounts.ini` | cuentas: servidor, token y avatar de cada una, y cuál se usa (0600) |
 | `~/.cache/elephant/img/`          | imágenes y avatares bajados (se borran a los 7 días) |
 | `$PREFIX/share/elephant/fonts/`   | fuente de emojis (instalada con el programa)    |
 
 La contraseña nunca se guarda: solo el token que da el servidor, que se
-revoca con *Account → Log out*.
+revoca con *Account → Log out of this account* (o clic derecho en la
+pestaña de la cuenta). Las versiones hasta la 0.1.5 guardaban una sola
+cuenta en `account.ini`; la primera vez se pasa sola a `accounts.ini`.
 
 ## Probar sin servidor
 
@@ -283,7 +304,8 @@ sin una cuenta real:
 python3 tests/mock_server.py 8099 /carpeta/con/imagenes
 ```
 
-Iniciá sesión en `http://127.0.0.1:8099` con el código `GOODCODE`.
+Iniciá sesión en `http://127.0.0.1:8099` con el código `GOODCODE` (@santiago); con
+`GOODCODE2` entra una segunda cuenta (@roland), para probar varias cuentas.
 
 ## Hoja de ruta
 
@@ -296,7 +318,8 @@ Iniciá sesión en `http://127.0.0.1:8099` con el código `GOODCODE`.
    hashtag y de lista, ver y votar encuestas.
 4. **0.4, tiempo real**: streaming, notificaciones del escritorio,
    filtros, emojis propios de cada servidor.
-5. **0.5**: varias cuentas, ordenar columnas, traducciones de la interfaz.
+5. **0.5**: ordenar columnas, traducciones de la interfaz. (Varias
+   cuentas ya está, 0.1.6.)
 
 ## Ícono
 

@@ -7,6 +7,7 @@
  */
 #include "common.h"
 #include "account.h"
+#include "api.h"
 #include "app.h"
 #include "compose.h"
 #include "config.h"
@@ -43,7 +44,10 @@ static GtkWidget *pages;        /* notebook: 0 = not logged in, 1 = deck */
 static GtkWidget *no_columns;   /* hint shown when every column is hidden */
 static GtkWidget *deck_box;     /* holds only the visible columns */
 static Timeline  *columns[N_COLUMNS];
-static Account   *account;
+static GPtrArray *accounts;      /* Account*: every logged-in account */
+static Account   *account;       /* the one in use (one of accounts) */
+static GtkWidget *tabs_box;      /* a tab per account, next to "New post" */
+static gboolean   syncing_tabs;  /* ignore "toggled" while we set them */
 static GSList    *menus;         /* every menu, to give them the theme */
 static GtkWidget *view_items[2]; /* View > Posts: classic, styled */
 static GtkWidget *theme_items[3];/* View > Colors: system, light, dark */
@@ -123,6 +127,8 @@ static void update_title(void)
     }
     gtk_widget_set_sensitive(logout_item, account != NULL);
 }
+
+static void rebuild_tabs(void);
 
 /* ------------------------------------------------------------- actions */
 
@@ -249,41 +255,271 @@ static void do_prefs(void)
         apply_look();
 }
 
-static void do_login(void)
+/* ------------------------------------------------------------ accounts */
+
+/* Everything on screen belongs to one account: changing it empties the
+ * columns and loads them again for the other one. Only the account in use
+ * gets memory and network. */
+static void switch_to(Account *a)
 {
-    Account *a = account_login_dialog(GTK_WINDOW(window));
-    if (!a)
+    if (a == account) {
+        update_title();
+        rebuild_tabs();
         return;
-    account_free(account);
+    }
+    if (compose_is_open()) {
+        /* the post would go out from the wrong account */
+        app_status(_("Finish or close the post you are writing first."));
+        rebuild_tabs();
+        return;
+    }
     account = a;
+    if (a)
+        account_set_current(a);
     update_title();
     update_columns();
+    rebuild_tabs();
+    elephant_trim_memory();
+    if (a)
+        app_status(_("Now using @%s"), a->acct ? a->acct : "");
 }
 
-static void do_logout(void)
+static void do_login(void)
+{
+    Account *a;
+    guint i;
+
+    if (compose_is_open()) {
+        app_status(_("Finish or close the post you are writing first."));
+        return;
+    }
+    a = account_login_dialog(GTK_WINDOW(window));
+    if (!a)
+        return;
+    /* the same account again: keep its place, with the new token */
+    for (i = 0; i < accounts->len; i++) {
+        Account *old = g_ptr_array_index(accounts, i);
+        if (old->acct && a->acct && g_ascii_strcasecmp(old->acct, a->acct) == 0) {
+            if (old == account)
+                account = NULL;   /* the columns move to the new one below */
+            accounts->pdata[i] = a;
+            account_free(old);
+            break;
+        }
+    }
+    if (i == accounts->len)
+        g_ptr_array_add(accounts, a);
+    switch_to(a);
+}
+
+static void logout(Account *a)
 {
     GtkWidget *d;
     int r;
 
-    if (!account)
+    if (!a)
         return;
+    if (a == account && compose_is_open()) {
+        app_status(_("Finish or close the post you are writing first."));
+        return;
+    }
     d = gtk_message_dialog_new(GTK_WINDOW(window), GTK_DIALOG_MODAL,
                                GTK_MESSAGE_QUESTION, GTK_BUTTONS_NONE,
-                               _("Log out of @%s?"), account->acct ? account->acct : "");
+                               _("Log out of @%s?"), a->acct ? a->acct : "");
     gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(d),
         _("Elephant will forget the access to this account. You can log in again later."));
     gtk_dialog_add_buttons(GTK_DIALOG(d), GTK_STOCK_CANCEL, GTK_RESPONSE_CANCEL,
                            _("_Log out"), GTK_RESPONSE_OK, NULL);
+    theme_apply_to(d);
     r = gtk_dialog_run(GTK_DIALOG(d));
     gtk_widget_destroy(d);
     if (r != GTK_RESPONSE_OK)
         return;
-    account_forget(account);
-    account_free(account);
-    account = NULL;
-    update_title();
-    update_columns();
+    account_forget(a);
+    if (a == account) {
+        /* the columns leave it before it is freed */
+        account = NULL;
+        update_columns();
+    }
+    g_ptr_array_remove(accounts, a);   /* frees it */
+    switch_to(accounts->len ? g_ptr_array_index(accounts, 0) : NULL);
     app_status(_("Logged out"));
+}
+
+static void do_logout(void)
+{
+    logout(account);
+}
+
+/* ---- the tabs ---- */
+
+static void tab_toggled(GtkToggleButton *b, gpointer data)
+{
+    Account *a = data;
+
+    if (syncing_tabs)
+        return;
+    if (!gtk_toggle_button_get_active(b) && a == account) {
+        /* the current tab stays pressed */
+        syncing_tabs = TRUE;
+        gtk_toggle_button_set_active(b, TRUE);
+        syncing_tabs = FALSE;
+        return;
+    }
+    if (gtk_toggle_button_get_active(b))
+        switch_to(a);
+}
+
+static void tab_logout(GtkMenuItem *item, gpointer data)
+{
+    (void)item;
+    logout(data);
+}
+
+static gboolean tab_pressed(GtkWidget *w, GdkEventButton *ev, gpointer data)
+{
+    Account *a = data;
+    GtkWidget *menu, *item;
+    char *t;
+
+    (void)w;
+    if (ev->type != GDK_BUTTON_PRESS || ev->button != 3)
+        return FALSE;
+    menu = gtk_menu_new();
+    t = g_strdup_printf(_("Log out of @%s…"), a->acct ? a->acct : "");
+    item = gtk_menu_item_new_with_label(t);
+    g_free(t);
+    g_signal_connect(item, "activate", G_CALLBACK(tab_logout), a);
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
+    item = gtk_menu_item_new_with_mnemonic(_("_Add account…"));
+    g_signal_connect(item, "activate", G_CALLBACK(do_login), NULL);
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
+    theme_apply_to(GTK_MENU(menu)->toplevel);
+    gtk_widget_show_all(menu);
+    g_signal_connect(menu, "selection-done", G_CALLBACK(gtk_widget_destroy), NULL);
+    gtk_menu_popup(GTK_MENU(menu), NULL, NULL, NULL, NULL, ev->button, ev->time);
+    return TRUE;
+}
+
+static void avatar_loaded(GdkPixbuf *pb, gpointer data)
+{
+    GtkWidget *img = data;
+    if (pb && gtk_widget_get_parent(img))
+        gtk_image_set_from_pixbuf(GTK_IMAGE(img), pb);
+    g_object_unref(img);
+}
+
+/* Accounts saved by older versions have no avatar: ask the server once. */
+static void credentials_loaded(NetResp *r, gpointer data)
+{
+    char *acct = data;
+    guint i;
+
+    for (i = 0; !r->error && i < accounts->len; i++) {
+        Account *a = g_ptr_array_index(accounts, i);
+        if (a->acct && strcmp(a->acct, acct) == 0 && !a->avatar) {
+            a->avatar = api_get_string(r->body, "avatar_static");
+            if (a->avatar) {
+                account_save(a, NULL);
+                rebuild_tabs();
+            }
+        }
+    }
+    g_free(acct);
+}
+
+/* "@me" — or "@me@host" when two accounts have the same name. */
+static char *tab_name(const Account *a)
+{
+    char *user = g_strdup(a->acct ? a->acct : "?"), *at = strchr(user, '@');
+    gboolean twin = FALSE;
+    guint i;
+
+    if (at) {
+        *at = '\0';
+        for (i = 0; i < accounts->len; i++) {
+            const Account *b = g_ptr_array_index(accounts, i);
+            if (b != a && b->acct && g_str_has_prefix(b->acct, user) &&
+                b->acct[strlen(user)] == '@')
+                twin = TRUE;
+        }
+    }
+    {
+        char *name = g_strdup_printf("@%s", twin ? a->acct : user);
+        g_free(user);
+        return name;
+    }
+}
+
+/* One tab per account, to the right of "New post", and "+" to add one.
+ * The pressed tab is the account on screen. */
+static void rebuild_tabs(void)
+{
+    GList *kids = gtk_container_get_children(GTK_CONTAINER(tabs_box)), *l;
+    guint i;
+
+    for (l = kids; l; l = l->next)
+        gtk_widget_destroy(l->data);
+    g_list_free(kids);
+
+    syncing_tabs = TRUE;
+    for (i = 0; i < accounts->len; i++) {
+        Account *a = g_ptr_array_index(accounts, i);
+        GtkWidget *b = gtk_toggle_button_new();
+        GtkWidget *hb = gtk_hbox_new(FALSE, 4);
+        GtkWidget *img = gtk_image_new_from_stock(GTK_STOCK_ORIENTATION_PORTRAIT,
+                                                  GTK_ICON_SIZE_MENU);
+        GtkWidget *lbl = gtk_label_new(NULL);
+        char *name = tab_name(a), *m, *tip;
+
+        m = g_markup_printf_escaped(a == account ? "<b>%s</b>" : "%s", name);
+        gtk_label_set_markup(GTK_LABEL(lbl), m);
+        gtk_box_pack_start(GTK_BOX(hb), img, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(hb), lbl, FALSE, FALSE, 0);
+        gtk_container_add(GTK_CONTAINER(b), hb);
+        gtk_button_set_relief(GTK_BUTTON(b), GTK_RELIEF_HALF);
+        gtk_button_set_focus_on_click(GTK_BUTTON(b), FALSE);
+        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(b), a == account);
+        tip = i < 9 ? g_strdup_printf(_("@%s (Alt+%u). Right click: log out."), a->acct, i + 1)
+                    : g_strdup_printf(_("@%s. Right click: log out."), a->acct);
+        gtk_widget_set_tooltip_text(b, tip);
+        g_signal_connect(b, "toggled", G_CALLBACK(tab_toggled), a);
+        g_signal_connect(b, "button-press-event", G_CALLBACK(tab_pressed), a);
+        gtk_box_pack_start(GTK_BOX(tabs_box), b, FALSE, FALSE, 1);
+        if (a->avatar)
+            net_image(a->avatar, 16, 16, avatar_loaded, g_object_ref(img));
+        g_free(tip);
+        g_free(m);
+        g_free(name);
+    }
+    syncing_tabs = FALSE;
+    {
+        GtkWidget *b = gtk_button_new();
+        GtkWidget *l2 = gtk_label_new(NULL);
+        gtk_label_set_markup(GTK_LABEL(l2), "<b>+</b>");
+        gtk_container_add(GTK_CONTAINER(b), l2);
+        gtk_button_set_relief(GTK_BUTTON(b), GTK_RELIEF_NONE);
+        gtk_button_set_focus_on_click(GTK_BUTTON(b), FALSE);
+        gtk_widget_set_tooltip_text(b, _("Add another account"));
+        g_signal_connect(b, "clicked", G_CALLBACK(do_login), NULL);
+        gtk_box_pack_start(GTK_BOX(tabs_box), b, FALSE, FALSE, 1);
+    }
+    gtk_widget_show_all(tabs_box);
+}
+
+/* Alt+1 … Alt+9 change account. */
+static gboolean window_key(GtkWidget *w, GdkEventKey *ev, gpointer data)
+{
+    (void)w;
+    (void)data;
+    if ((ev->state & (GDK_MOD1_MASK | GDK_CONTROL_MASK | GDK_SHIFT_MASK)) == GDK_MOD1_MASK &&
+        ev->keyval >= GDK_1 && ev->keyval <= GDK_9) {
+        guint i = ev->keyval - GDK_1;
+        if (i < accounts->len)
+            switch_to(g_ptr_array_index(accounts, i));
+        return TRUE;
+    }
+    return FALSE;
 }
 
 static void do_about(void)
@@ -461,8 +697,9 @@ static void build_window(void)
                       G_CALLBACK(theme_chosen));
     }
     menu = submenu(bar, _("_Account"));
-    menu_item(menu, NULL, _("_Log in…"), G_CALLBACK(do_login), accel, 0, 0);
-    logout_item = menu_item(menu, NULL, _("Log _out"), G_CALLBACK(do_logout), accel, 0, 0);
+    menu_item(menu, NULL, _("_Add account…"), G_CALLBACK(do_login), accel, 0, 0);
+    logout_item = menu_item(menu, NULL, _("Log _out of this account"), G_CALLBACK(do_logout),
+                            accel, 0, 0);
     menu = submenu(bar, _("_Help"));
     menu_item(menu, GTK_STOCK_ABOUT, _("_About"), G_CALLBACK(do_about), accel, 0, 0);
 
@@ -483,7 +720,10 @@ static void build_window(void)
     gtk_widget_set_tooltip_text(post_btn, _("Write a new post (Ctrl+N)"));
     g_signal_connect(post_btn, "clicked", G_CALLBACK(do_compose), NULL);
     gtk_box_pack_start(GTK_BOX(top), post_btn, FALSE, FALSE, 2);
+    tabs_box = gtk_hbox_new(FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(top), tabs_box, FALSE, FALSE, 2);
     gtk_box_pack_start(GTK_BOX(vbox), top, FALSE, FALSE, 0);
+    g_signal_connect(window, "key-press-event", G_CALLBACK(window_key), NULL);
 
     pages = gtk_notebook_new();
     gtk_notebook_set_show_tabs(GTK_NOTEBOOK(pages), FALSE);
@@ -536,8 +776,22 @@ int main(int argc, char **argv)
             theme_apply_to(GTK_WIDGET(l->data));
     }
 
-    account = account_load();
+    {
+        int cur;
+        guint i;
+        accounts = account_load_all(&cur);
+        account = cur >= 0 ? g_ptr_array_index(accounts, cur) : NULL;
+        for (i = 0; i < accounts->len; i++) {
+            Account *a = g_ptr_array_index(accounts, i);
+            if (!a->avatar && a->acct) {
+                char *url = g_strconcat(a->instance, "/api/v1/accounts/verify_credentials", NULL);
+                net_request("GET", url, a->token, NULL, credentials_loaded, g_strdup(a->acct));
+                g_free(url);
+            }
+        }
+    }
     update_title();
+    rebuild_tabs();
     gtk_widget_show_all(window);
     /* Also decides which columns and which page are visible. */
     update_columns();
@@ -545,6 +799,6 @@ int main(int argc, char **argv)
         app_status(_("Welcome to Elephant. Log in to see your timeline."));
 
     gtk_main();
-    account_free(account);
+    g_ptr_array_free(accounts, TRUE);
     return 0;
 }

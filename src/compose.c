@@ -1107,6 +1107,11 @@ static void compose_open(const ComposeReply *reply, gboolean quote)
     }
 }
 
+gboolean compose_is_open(void)
+{
+    return open_compose != NULL;
+}
+
 void compose_show(void)
 {
     compose_open(NULL, FALSE);

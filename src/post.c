@@ -708,35 +708,84 @@ static GtkWidget *media_box(const Status *s, int text_width, GtkWidget **reveal)
 
 /* ---------------------------------------------------------------- card */
 
+/* A background tint as a visual help: new followers a little greener,
+ * private messages a little redder. The tint is mixed with the theme's own
+ * color, so it works with System, Light and Dark. */
+typedef enum { TINT_NONE, TINT_FOLLOW, TINT_DIRECT } Tint;
+
+static void tinted(const GdkColor *c, Tint tint, double *r, double *g, double *b)
+{
+    static const double hue[3][3] = { { 0, 0, 0 },
+                                      { 0.20, 0.72, 0.40 },     /* green */
+                                      { 0.88, 0.24, 0.27 } };   /* red   */
+    double lum = (0.3 * c->red + 0.59 * c->green + 0.11 * c->blue) / 65535.0;
+    double f = tint == TINT_NONE ? 0 : lum > 0.5 ? 0.11 : 0.16;
+
+    *r = c->red / 65535.0 * (1 - f) + hue[tint][0] * f;
+    *g = c->green / 65535.0 * (1 - f) + hue[tint][1] * f;
+    *b = c->blue / 65535.0 * (1 - f) + hue[tint][2] * f;
+}
+
 static gboolean card_expose(GtkWidget *w, GdkEventExpose *ev, gpointer data)
 {
     GtkStyle *st = gtk_widget_get_style(w);
     GdkColor *fill = &st->base[GTK_STATE_NORMAL];
+    Tint tint = (Tint)GPOINTER_TO_INT(data);
     double lum = (0.3 * fill->red + 0.59 * fill->green + 0.11 * fill->blue) / 65535.0;
     double k = lum > 0.5 ? 0.86 : 1.25;   /* border a bit darker / lighter */
+    double r, g, b;
     GtkAllocation a;
     cairo_t *cr;
 
-    (void)data;
     gtk_widget_get_allocation(w, &a);
     cr = gdk_cairo_create(gtk_widget_get_window(w));
     gdk_cairo_region(cr, ev->region);
     cairo_clip(cr);
     rounded_rect(cr, a.x + 0.5, a.y + 0.5, a.width - 1, a.height - 1, CARD_RADIUS);
-    gdk_cairo_set_source_color(cr, fill);
+    tinted(fill, tint, &r, &g, &b);
+    cairo_set_source_rgb(cr, r, g, b);
     cairo_fill_preserve(cr);
-    cairo_set_source_rgb(cr, MIN(1.0, fill->red / 65535.0 * k),
-                         MIN(1.0, fill->green / 65535.0 * k),
-                         MIN(1.0, fill->blue / 65535.0 * k));
+    cairo_set_source_rgb(cr, MIN(1.0, r * k), MIN(1.0, g * k), MIN(1.0, b * k));
     cairo_set_line_width(cr, 1);
     cairo_stroke(cr);
     cairo_destroy(cr);
     return FALSE;   /* now GTK draws the contents on top */
 }
 
+/* Classic posts have no card: the tint fills the whole row. */
+static gboolean row_expose(GtkWidget *w, GdkEventExpose *ev, gpointer data)
+{
+    GtkStyle *st = gtk_widget_get_style(w);
+    double r, g, b;
+    GtkAllocation a;
+    cairo_t *cr;
+
+    gtk_widget_get_allocation(w, &a);
+    cr = gdk_cairo_create(gtk_widget_get_window(w));
+    gdk_cairo_region(cr, ev->region);
+    cairo_clip(cr);
+    tinted(&st->bg[GTK_STATE_NORMAL], (Tint)GPOINTER_TO_INT(data), &r, &g, &b);
+    cairo_set_source_rgb(cr, r, g, b);
+    cairo_rectangle(cr, a.x, a.y, a.width, a.height);
+    cairo_fill(cr);
+    cairo_destroy(cr);
+    return FALSE;
+}
+
+static Tint tint_of(const Status *st)
+{
+    const Status *s = st->reblog ? st->reblog : st;
+    if (st->notif_type && (strcmp(st->notif_type, "follow") == 0 ||
+                           strcmp(st->notif_type, "follow_request") == 0))
+        return TINT_FOLLOW;
+    if (s->visibility && strcmp(s->visibility, "direct") == 0)
+        return TINT_DIRECT;
+    return TINT_NONE;
+}
+
 /* Puts content on a card (styled) or returns a classic post. The returned
  * widget is the one the timeline keeps. */
-static GtkWidget *wrap(GtkWidget *content)
+static GtkWidget *wrap(GtkWidget *content, Tint tint)
 {
     GtkWidget *outer, *card;
 
@@ -745,12 +794,17 @@ static GtkWidget *wrap(GtkWidget *content)
         gtk_container_set_border_width(GTK_CONTAINER(content), 6);
         gtk_box_pack_start(GTK_BOX(outer), content, FALSE, FALSE, 0);
         gtk_box_pack_start(GTK_BOX(outer), gtk_hseparator_new(), FALSE, FALSE, 0);
+        if (tint != TINT_NONE) {
+            g_signal_connect(content, "expose-event", G_CALLBACK(row_expose),
+                             GINT_TO_POINTER(tint));
+            gtk_widget_set_redraw_on_allocate(content, TRUE);
+        }
         return outer;
     }
     card = gtk_alignment_new(0, 0, 1, 1);
     gtk_alignment_set_padding(GTK_ALIGNMENT(card), CARD_PAD, CARD_PAD, CARD_PAD, CARD_PAD);
     gtk_container_add(GTK_CONTAINER(card), content);
-    g_signal_connect(card, "expose-event", G_CALLBACK(card_expose), NULL);
+    g_signal_connect(card, "expose-event", G_CALLBACK(card_expose), GINT_TO_POINTER(tint));
     /* GtkAlignment normally draws nothing, so GTK does not repaint it when
      * its size changes (e.g. when a picture arrives); the card needs it. */
     gtk_widget_set_redraw_on_allocate(card, TRUE);
@@ -867,7 +921,7 @@ GtkWidget *post_new(const Status *st, int text_width)
 {
     const Status *s = st->reblog ? st->reblog : st;
     GtkWidget *content = gtk_vbox_new(FALSE, 4);
-    GtkWidget *post = wrap(content);
+    GtkWidget *post = wrap(content, tint_of(st));
     GtkWidget *hbox, *avatar, *aalign, *col, *body, *w, *content_label = NULL;
     char *markup, *when, *full, *top = NULL;
 

@@ -1,4 +1,4 @@
-/* Elephant - the logged-in account and the OAuth login. */
+/* Elephant - the logged-in accounts and the OAuth login. */
 #ifndef ELEPHANT_ACCOUNT_H
 #define ELEPHANT_ACCOUNT_H
 
@@ -10,11 +10,16 @@ typedef struct {
     char *client_secret;
     char *token;
     char *acct;           /* user@host */
+    char *avatar;         /* URL of the static avatar, or NULL */
 } Account;
 
-Account *account_load(void);
-gboolean account_save(const Account *a, GError **err);
-void     account_forget(Account *a);   /* revokes the token and deletes the file */
+/* Every logged-in account is kept in ~/.config/elephant/accounts.ini,
+ * one group per user@host, plus which one is in use. */
+GPtrArray *account_load_all(int *current);  /* Account*; current: index or -1 */
+Account *account_load(void);                 /* only the one in use */
+gboolean account_save(const Account *a, GError **err);  /* adds or updates it */
+void     account_set_current(const Account *a);
+void     account_forget(Account *a);   /* revokes the token and removes it */
 void     account_free(Account *a);
 
 /* Normalizes what the user typed ("mastodon.social", "@me@host",
