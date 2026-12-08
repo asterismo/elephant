@@ -25,6 +25,8 @@ struct Status {
     gboolean sensitive;
     gboolean has_poll;
     int replies, reblogs, favourites;
+    gboolean favourited, reblogged;   /* by the logged-in account */
+    GPtrArray *mentions;              /* acct of each mentioned account */
 
     char *acct;          /* author */
     char *display_name;
@@ -42,6 +44,9 @@ struct Status {
 /* Parses a JSON array of statuses. Returns NULL and sets *err on failure. */
 GPtrArray *api_parse_statuses(const char *json, char **err);
 void status_free(Status *s);
+
+/* Parses one status (the answer of /favourite, /reblog...). */
+Status *api_parse_status(const char *json);
 
 /* Parses a JSON array of notifications (GET /api/v1/notifications). */
 GPtrArray *api_parse_notifications(const char *json, char **err);

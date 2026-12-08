@@ -15,6 +15,7 @@
 #include "post.h"
 #include "account.h"
 #include "app.h"
+#include "compose.h"
 #include "config.h"
 #include "emoji.h"
 #include "html.h"
@@ -36,6 +37,12 @@
 
 /* Links that act inside Elephant instead of opening the browser. */
 #define URI_TRANSLATE "elephant:translate"
+#define URI_REPLY     "elephant:reply"
+#define URI_BOOST     "elephant:boost"
+#define URI_FAV       "elephant:fav"
+
+#define COLOR_FAV     "#e0a10b"   /* favorited: gold, like Mastodon */
+#define COLOR_BOOST   "#5b9cf2"   /* boosted */
 
 /* The labels get less room on a card than in a classic post. */
 static int label_width(int text_width)
@@ -253,30 +260,84 @@ static gboolean can_translate(const Status *s)
                              strcmp(s->visibility, "unlisted") == 0);
 }
 
-static void set_footer(GtkWidget *footer, gboolean translated)
-{
-    const char *base = g_object_get_data(G_OBJECT(footer), "footer-base");
-    char *m;
+/* Everything the footer of a post needs: counters, state of the actions
+ * and what a reply or a translation uses. Kept on the footer label. */
+typedef struct {
+    char *id, *url, *acct, *visibility, *spoiler, *mentions, *excerpt;
+    int replies, reblogs, favs;
+    gboolean favourited, reblogged;
+    gboolean translatable, translated, translating, busy;
+    GtkWidget *content;          /* the text label, for translations */
+} Footer;
 
-    if (g_object_get_data(G_OBJECT(footer), "content-label"))
-        m = g_strdup_printf("<small>%s    <a href=\"" URI_TRANSLATE "\">%s</a></small>",
-                            base, translated ? _("Show original") : _("Translate"));
-    else
-        m = g_strdup_printf("<small>%s</small>", base);
-    gtk_label_set_markup(GTK_LABEL(footer), m);
-    g_free(m);
+static void footer_free(gpointer p)
+{
+    Footer *f = p;
+    g_free(f->id);
+    g_free(f->url);
+    g_free(f->acct);
+    g_free(f->visibility);
+    g_free(f->spoiler);
+    g_free(f->mentions);
+    g_free(f->excerpt);
+    g_free(f);
 }
 
-typedef struct {
-    GtkWidget *footer, *content;
-} TrReq;
+static gboolean can_boost(const Footer *f)
+{
+    return !f->visibility || strcmp(f->visibility, "public") == 0 ||
+           strcmp(f->visibility, "unlisted") == 0;
+}
+
+/* ↩ 3   ↻ 5   ★ 2   Open   Translate — the first three are actions. */
+static void set_footer(GtkWidget *w)
+{
+    Footer *f = g_object_get_data(G_OBJECT(w), "footer");
+    const char *grey = theme_secondary();
+    GString *m = g_string_new("<small>");
+
+    g_string_append_printf(m, "<a href=\"" URI_REPLY "\"><span foreground=\"%s\">"
+                           "\xe2\x86\xa9 %d</span></a>    ", grey, f->replies);
+    if (can_boost(f))
+        g_string_append_printf(m, "<a href=\"" URI_BOOST "\"><span foreground=\"%s\">"
+                               "\xe2\x86\xbb %d</span></a>    ",
+                               f->reblogged ? COLOR_BOOST : grey, f->reblogs);
+    else   /* followers-only and direct posts cannot be boosted */
+        g_string_append_printf(m, "<span foreground=\"%s\">\xf0\x9f\x94\x92 %d</span>    ",
+                               grey, f->reblogs);
+    g_string_append_printf(m, "<a href=\"" URI_FAV "\"><span foreground=\"%s\">"
+                           "\xe2\x98\x85 %d</span></a>",
+                           f->favourited ? COLOR_FAV : grey, f->favs);
+    if (f->url && *f->url) {
+        char *link = g_markup_printf_escaped("    <a href=\"%s\">%s</a>", f->url, _("Open"));
+        g_string_append(m, link);
+        g_free(link);
+    }
+    if (f->translatable)
+        g_string_append_printf(m, "    %s%s%s",
+                               f->translating ? "" : "<a href=\"" URI_TRANSLATE "\">",
+                               f->translating ? _("Translating…")
+                                              : f->translated ? _("Show original") : _("Translate"),
+                               f->translating ? "" : "</a>");
+    g_string_append(m, "</small>");
+    {
+        char *em = emoji_markup(m->str);
+        gtk_label_set_markup(GTK_LABEL(w), em);
+        g_free(em);
+    }
+    g_string_free(m, TRUE);
+}
+
+/* ---- translate ---- */
 
 static void translated(NetResp *r, gpointer data)
 {
-    TrReq *t = data;
+    GtkWidget *w = data;
+    Footer *f = g_object_get_data(G_OBJECT(w), "footer");
     char *content = r->error ? NULL : api_get_string(r->body, "content");
 
-    if (content) {
+    f->translating = FALSE;
+    if (content && f->content) {
         char *lang = api_get_string(r->body, "detected_source_language");
         char *prov = api_get_string(r->body, "provider");
         char *markup = html_to_pango(content);
@@ -285,75 +346,165 @@ static void translated(NetResp *r, gpointer data)
         char *note_esc = g_markup_escape_text(note_text, -1);
         char *full = g_strdup_printf("%s\n\n<small><span foreground=\"%s\"><i>%s</i></span></small>",
                                      markup, theme_secondary(), note_esc);
+        char *em = emoji_markup(full);
 
-        {
-            char *em = emoji_markup(full);
-            gtk_label_set_markup(GTK_LABEL(t->content), em);
-            g_free(em);
-        }
-        g_object_set_data(G_OBJECT(t->footer), "translated", GINT_TO_POINTER(1));
-        set_footer(t->footer, TRUE);
+        gtk_label_set_markup(GTK_LABEL(f->content), em);
+        f->translated = TRUE;
+        g_free(em);
         g_free(full);
         g_free(note_esc);
         g_free(note_text);
         g_free(markup);
         g_free(lang);
         g_free(prov);
-        g_free(content);
     } else {
         char *m = api_error_message(r);
         app_status(_("Could not translate: %s"), m);
         g_free(m);
-        set_footer(t->footer, FALSE);
     }
-    g_object_unref(t->footer);
-    g_object_unref(t->content);
-    g_free(t);
+    g_free(content);
+    set_footer(w);
+    g_object_unref(w);
 }
 
-static void toggle_translation(GtkWidget *footer)
+static void toggle_translation(GtkWidget *w, Footer *f)
 {
-    GtkWidget *content = g_object_get_data(G_OBJECT(footer), "content-label");
     Account *acc = app_account();
-    TrReq *t;
     char *url;
 
-    if (!content)
+    if (!f->content || f->translating)
         return;
-    if (g_object_get_data(G_OBJECT(footer), "translated")) {
-        char *em = emoji_markup(g_object_get_data(G_OBJECT(content), "original"));
-        gtk_label_set_markup(GTK_LABEL(content), em);
+    if (f->translated) {
+        char *em = emoji_markup(g_object_get_data(G_OBJECT(f->content), "original"));
+        gtk_label_set_markup(GTK_LABEL(f->content), em);
         g_free(em);
-        g_object_set_data(G_OBJECT(footer), "translated", NULL);
-        set_footer(footer, FALSE);
+        f->translated = FALSE;
+        set_footer(w);
         return;
     }
     if (!acc)
         return;
-    {
-        char *m = g_strdup_printf("<small>%s    %s</small>",
-                                  (char *)g_object_get_data(G_OBJECT(footer), "footer-base"),
-                                  _("Translating…"));
-        gtk_label_set_markup(GTK_LABEL(footer), m);
+    f->translating = TRUE;
+    set_footer(w);
+    url = g_strdup_printf("%s/api/v1/statuses/%s/translate", acc->instance, f->id);
+    net_request("POST", url, acc->token, NULL, translated, g_object_ref(w));
+    g_free(url);
+}
+
+/* ---- favorite and boost ---- */
+
+static void action_done(NetResp *r, gpointer data)
+{
+    GtkWidget *w = data;
+    Footer *f = g_object_get_data(G_OBJECT(w), "footer");
+    Status *st = r->error ? NULL : api_parse_status(r->body);
+
+    f->busy = FALSE;
+    if (st) {
+        /* /reblog answers with the boost; the post is inside it */
+        const Status *s = st->reblog ? st->reblog : st;
+        f->favs = s->favourites;
+        f->reblogs = s->reblogs;
+        f->replies = s->replies;
+        f->favourited = s->favourited;
+        f->reblogged = s->reblogged;
+        status_free(st);
+    } else {
+        char *m = api_error_message(r);
+        app_status(_("Could not do it: %s"), m);
         g_free(m);
     }
-    t = g_new0(TrReq, 1);
-    t->footer = g_object_ref(footer);
-    t->content = g_object_ref(content);
-    url = g_strdup_printf("%s/api/v1/statuses/%s/translate", acc->instance,
-                          (char *)g_object_get_data(G_OBJECT(footer), "status-id"));
-    net_request("POST", url, acc->token, NULL, translated, t);
+    set_footer(w);
+    g_object_unref(w);
+}
+
+static void toggle_action(GtkWidget *w, Footer *f, gboolean fav)
+{
+    Account *acc = app_account();
+    char *url;
+
+    if (!acc || f->busy || !f->id)
+        return;
+    f->busy = TRUE;
+    url = g_strdup_printf("%s/api/v1/statuses/%s/%s", acc->instance, f->id,
+                          fav ? (f->favourited ? "unfavourite" : "favourite")
+                              : (f->reblogged ? "unreblog" : "reblog"));
+    /* shown at once; corrected with the server's answer */
+    if (fav) {
+        f->favs += f->favourited ? -1 : 1;
+        f->favourited = !f->favourited;
+    } else {
+        f->reblogs += f->reblogged ? -1 : 1;
+        f->reblogged = !f->reblogged;
+    }
+    set_footer(w);
+    net_request("POST", url, acc->token, NULL, action_done, g_object_ref(w));
     g_free(url);
+}
+
+static void reply_to(Footer *f)
+{
+    ComposeReply r;
+
+    memset(&r, 0, sizeof r);
+    r.id = f->id;
+    r.acct = f->acct;
+    r.mentions = f->mentions;
+    r.visibility = f->visibility;
+    r.spoiler = f->spoiler;
+    r.excerpt = f->excerpt;
+    compose_reply(&r);
 }
 
 static gboolean link_activated(GtkLabel *l, const char *uri, gpointer data)
 {
+    Footer *f = g_object_get_data(G_OBJECT(l), "footer");
     (void)data;
-    if (strcmp(uri, URI_TRANSLATE) == 0)
-        toggle_translation(GTK_WIDGET(l));
-    else
+
+    if (f && strcmp(uri, URI_TRANSLATE) == 0)
+        toggle_translation(GTK_WIDGET(l), f);
+    else if (f && strcmp(uri, URI_FAV) == 0)
+        toggle_action(GTK_WIDGET(l), f, TRUE);
+    else if (f && strcmp(uri, URI_BOOST) == 0)
+        toggle_action(GTK_WIDGET(l), f, FALSE);
+    else if (f && strcmp(uri, URI_REPLY) == 0)
+        reply_to(f);
+    else if (!g_str_has_prefix(uri, "elephant:"))
         app_open_link(uri);
     return TRUE;
+}
+
+/* "@author @other " for a reply, without me and without repeats. */
+static char *reply_mentions(const Status *s)
+{
+    Account *acc = app_account();
+    char *me = acc && acc->acct ? g_strdup(acc->acct) : g_strdup("");
+    char *me_user = g_strdup(me), *at = strchr(me_user, '@');
+    GString *out = g_string_new(NULL);
+    GPtrArray *all = g_ptr_array_new();
+    guint i, j;
+
+    if (at)
+        *at = '\0';
+    if (s->acct)
+        g_ptr_array_add(all, s->acct);
+    for (i = 0; s->mentions && i < s->mentions->len; i++)
+        g_ptr_array_add(all, g_ptr_array_index(s->mentions, i));
+    for (i = 0; i < all->len; i++) {
+        const char *a = g_ptr_array_index(all, i);
+        gboolean dup = FALSE;
+        if (strcmp(a, me) == 0 || strcmp(a, me_user) == 0)
+            continue;
+        for (j = 0; j < i; j++)
+            if (strcmp(a, (const char *)g_ptr_array_index(all, j)) == 0)
+                dup = TRUE;
+        if (!dup)
+            g_string_append_printf(out, "@%s ", a);
+    }
+    g_ptr_array_free(all, TRUE);
+    g_free(me_user);
+    g_free(me);
+    return g_string_free(out, FALSE);
 }
 
 /* ------------------------------------------------------------- media */
@@ -788,29 +939,34 @@ GtkWidget *post_new(const Status *st, int text_width)
         }
     }
 
-    /* Footer: counters, a link to the post and "Translate" when it makes
-     * sense. Everything is in one label: fewer widgets per post. */
+    /* Footer: reply, boost and favorite (actions with their counters), a
+     * link to the post and "Translate" when it makes sense. All in one
+     * label: fewer widgets per post. */
     {
-        char *counters = g_markup_printf_escaped(
-            "<span foreground=\"%s\">\xe2\x86\xa9 %d    \xe2\x86\xbb %d    \xe2\x98\x85 %d</span>",
-            theme_secondary(), s->replies, s->reblogs, s->favourites);
-        char *base;
-        if (s->url && *s->url) {
-            char *link = g_markup_printf_escaped("<a href=\"%s\">%s</a>", s->url, _("Open"));
-            base = g_strdup_printf("%s    %s", counters, link);
-            g_free(link);
-        } else {
-            base = g_strdup(counters);
-        }
+        Footer *f = g_new0(Footer, 1);
+        char *plain = html_to_text(s->content);
+
+        f->id = g_strdup(s->id);
+        f->url = g_strdup(s->url);
+        f->acct = g_strdup(s->acct);
+        f->visibility = g_strdup(s->visibility);
+        f->spoiler = g_strdup(s->spoiler);
+        f->mentions = reply_mentions(s);
+        f->excerpt = g_utf8_substring(plain, 0, MIN(g_utf8_strlen(plain, -1), 90));
+        g_strdelimit(f->excerpt, "\n", ' ');
+        f->replies = s->replies;
+        f->reblogs = s->reblogs;
+        f->favs = s->favourites;
+        f->favourited = s->favourited;
+        f->reblogged = s->reblogged;
+        f->translatable = content_label && can_translate(s);
+        f->content = content_label;
+        g_free(plain);
+
         w = wrapped_label(post, "", text_width);
-        g_object_set_data_full(G_OBJECT(w), "footer-base", base, g_free);
-        if (content_label && can_translate(s)) {
-            g_object_set_data(G_OBJECT(w), "content-label", content_label);
-            g_object_set_data_full(G_OBJECT(w), "status-id", g_strdup(s->id), g_free);
-        }
-        set_footer(w, FALSE);
+        g_object_set_data_full(G_OBJECT(w), "footer", f, footer_free);
+        set_footer(w);
         gtk_box_pack_start(GTK_BOX(col), w, FALSE, FALSE, 0);
-        g_free(counters);
     }
 
     gtk_widget_show_all(post);

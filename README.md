@@ -25,7 +25,7 @@ Elephant no baja esa página: le pide al servidor solo los datos (en JSON) y
 los muestra con GTK2, igual que un cliente de correo muestra los mails. Así
 funcionan también Tusky en Android o Tokodon en KDE.
 
-## Qué hace (versión 0.1.3)
+## Qué hace (versión 0.1.4)
 
 **Columnas**
 - **Inicio**, **Notificaciones**, **Este servidor**, **Federada** y
@@ -59,6 +59,13 @@ funcionan también Tusky en Android o Tokodon en KDE.
   igual que RhinoChat.
 - **Traducir**: las publicaciones en otro idioma tienen el enlace
   "Translate", que usa el traductor de tu servidor; "Show original" vuelve.
+- Al pie de cada publicación: **↩ responder**, **↻ boost** y **★ favorito**,
+  con sus contadores. El boost y el favorito se marcan en color cuando
+  están activos y otro clic los deshace; las publicaciones solo para
+  seguidores o privadas muestran 🔒 en lugar del boost, porque no se
+  pueden compartir. **Responder** abre la ventana de publicación con
+  "Replying to…", las menciones ya puestas (sin la tuya), la misma
+  visibilidad y el mismo CW.
 - Notificaciones con su motivo: "★ Ana favorited your post", "+ Ana
   followed you", "@ Ana mentioned you", etc.
 
@@ -105,8 +112,8 @@ funcionan también Tusky en Android o Tokodon en KDE.
 La interfaz está en inglés por ahora; las traducciones (empezando por el
 español) llegan en la 0.5.
 
-Todavía falta responder, dar boost y favorito y ver hilos: llegan en la
-0.2 (ver la hoja de ruta).
+Todavía falta ver un hilo completo y los marcadores: llegan en la 0.2
+(ver la hoja de ruta).
 
 ## Dependencias
 
@@ -155,7 +162,7 @@ cd elephant
 ./install.sh --package
 ```
 
-Eso usa `slackbuild/build-all.sh`: arma `elephant-0.1.3.tar.gz` con el
+Eso usa `slackbuild/build-all.sh`: arma `elephant-0.1.4.tar.gz` con el
 código, corre `slackbuild/elephant.SlackBuild` y lo instala con
 `upgradepkg`. El paquete queda en `/tmp`. El SlackBuild detecta solo si la
 máquina es i586/i686 (32 bits) o x86_64, y también sirve suelto, al estilo
@@ -275,9 +282,9 @@ Iniciá sesión en `http://127.0.0.1:8099` con el código `GOODCODE`.
 
 ## Hoja de ruta
 
-1. **0.2, participar**: responder, boost, favorito y marcador; ver un hilo
-   completo; marcar notificaciones como leídas. (Publicar, con encuestas,
-   adjuntos y autocompletado, ya está.)
+1. **0.2, participar**: ver un hilo completo, marcadores y marcar
+   notificaciones como leídas. (Publicar, responder, boost y favorito ya
+   están.)
 2. **Búsqueda y tendencias**: buscar cuentas, hashtags y publicaciones, y en
    Explorar las pestañas Publicaciones, Etiquetas, Personas y Noticias.
 3. **0.3, explorar**: perfiles, seguir y dejar de seguir, columnas de

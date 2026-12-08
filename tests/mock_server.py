@@ -8,6 +8,7 @@ GET /_add?n=5 adds n new posts to the home timeline.
 """
 import json
 import os
+import re
 import sys
 import urllib.parse
 from datetime import datetime, timedelta, timezone
@@ -48,6 +49,12 @@ def status(sid):
          "language": "en" if sid % 2 else "es", "visibility": "public",
          "content": f"<p>Post número {sid}. Hola <a href=\"{BASE}/@ana\" class=\"u-url mention\">@<span>ana</span></a> "
                     f"y <a href=\"{BASE}/tags/astro\" class=\"mention hashtag\">#<span>astro</span></a> &amp; amigos. 🌝✨❤️ 👨‍👩‍👧 1️⃣ ⚠️</p>"}
+    s["favourited"] = sid in FAV
+    s["reblogged"] = sid in REB
+    s["favourites_count"] += 1 if sid in FAV else 0
+    s["reblogs_count"] += 1 if sid in REB else 0
+    s["mentions"] = [{"acct": "ana"}, {"acct": "santiago"}, {"acct": "lucia@astrodon.social"}]
+    s["visibility"] = "private" if sid % 13 == 0 else "public"
     k = sid % 9
     if k == 1:
         s["content"] = ("<p>Júpiter esta noche con el refractor de 80 mm. Seeing regular, "
@@ -83,6 +90,8 @@ def status(sid):
 
 TIMELINE = list(range(1100, 1000, -1))   # newest first
 MEDIA_N = [100]
+FAV = set()
+REB = set()
 PENDING = {}
 PEOPLE = [("ana", "Ana Pérez 🇺🇾"), ("anibal", "Aníbal"), ("ana@astrodon.social", "Ana (astro)"),
           ("lucia", "Lucía"), ("luchuco", "Luchuco Cadáver"), ("observatorio", "Observatorio 🔭")]
@@ -136,6 +145,18 @@ class H(BaseHTTPRequestHandler):
             return self.send(202 if video else 200,
                              {"id": mid, "type": "video" if video else "image",
                               "url": None if video else f"{BASE}/media/photo0.png", "description": desc})
+        m = re.match(r"/api/v1/statuses/(\d+)/(favourite|unfavourite|reblog|unreblog)$", self.path)
+        if m:
+            self.raw()
+            sid, act = int(m.group(1)), m.group(2)
+            {"favourite": FAV.add, "unfavourite": FAV.discard,
+             "reblog": REB.add, "unreblog": REB.discard}[act](sid)
+            sys.stderr.write(f"MOCK ACTION {act} {sid}\n")
+            st = status(sid)
+            if act == "reblog":   # Mastodon answers with the boost wrapping the post
+                return self.send(200, {"id": "9" + str(sid), "reblog": st, "account": account(1),
+                                       "content": "", "media_attachments": []})
+            return self.send(200, st)
         if self.path == "/api/v1/statuses":
             pairs = urllib.parse.parse_qsl(self.raw().decode())
             sys.stderr.write("MOCK POSTED " + json.dumps(pairs, ensure_ascii=False) + "\n")

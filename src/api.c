@@ -76,6 +76,18 @@ static Status *parse_status(json_object *o)
     s->replies = get_int(o, "replies_count");
     s->reblogs = get_int(o, "reblogs_count");
     s->favourites = get_int(o, "favourites_count");
+    s->favourited = get_bool(o, "favourited");
+    s->reblogged = get_bool(o, "reblogged");
+    s->mentions = g_ptr_array_new_with_free_func(g_free);
+    {
+        json_object *ms = get_obj(o, "mentions", json_type_array);
+        size_t i, n = ms ? json_object_array_length(ms) : 0;
+        for (i = 0; i < n; i++) {
+            char *a = dup_str(json_object_array_get_idx(ms, i), "acct");
+            if (a)
+                g_ptr_array_add(s->mentions, a);
+        }
+    }
 
     acc = get_obj(o, "account", json_type_object);
     s->acct = dup_str(acc, "acct");
@@ -132,6 +144,8 @@ void status_free(Status *s)
     g_free(s->notif_type);
     if (s->media)
         g_ptr_array_unref(s->media);
+    if (s->mentions)
+        g_ptr_array_unref(s->mentions);
     status_free(s->reblog);
     g_free(s);
 }
@@ -158,6 +172,18 @@ GPtrArray *api_parse_statuses(const char *json, char **err)
     }
     json_object_put(root);
     return arr;
+}
+
+Status *api_parse_status(const char *json)
+{
+    json_object *root = json ? json_tokener_parse(json) : NULL;
+    Status *s = NULL;
+
+    if (root && json_object_is_type(root, json_type_object))
+        s = parse_status(root);
+    if (root)
+        json_object_put(root);
+    return s;
 }
 
 GPtrArray *api_parse_notifications(const char *json, char **err)

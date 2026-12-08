@@ -40,6 +40,7 @@ typedef struct {
     GtkWidget *poll_entry[MAX_OPTIONS];
     int poll_n;
     GPtrArray *attachments;          /* Attachment* */
+    char *reply_to;                  /* id of the post being answered */
     InstanceLimits lim;
     gboolean busy;
 
@@ -750,6 +751,8 @@ static void publish(Compose *c)
     net_form_add(form, "status", text);
     g_free(text);
     net_form_add(form, "visibility", VISIBILITY[vis < 0 ? 0 : vis].value);
+    if (c->reply_to)
+        net_form_add(form, "in_reply_to_id", c->reply_to);
     if (lang >= 0)
         net_form_add(form, "language", LANGS[lang].code);
     if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(c->cw_toggle)) &&
@@ -876,6 +879,7 @@ static void window_destroyed(GtkWidget *w, gpointer data)
         gtk_widget_destroy(c->popup);
     g_ptr_array_unref(c->attachments);
     g_free(c->ac_query);
+    g_free(c->reply_to);
     if (open_compose == c)
         open_compose = NULL;
     g_free(c);
@@ -893,7 +897,7 @@ static const char *ui_language(void)
     return lang;
 }
 
-void compose_show(void)
+static void compose_open(const ComposeReply *reply)
 {
     Account *acc = app_account();
     Compose *c;
@@ -916,7 +920,7 @@ void compose_show(void)
     api_parse_instance(NULL, &c->lim);   /* defaults until the server answers */
 
     c->window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-    gtk_window_set_title(GTK_WINDOW(c->window), _("New post"));
+    gtk_window_set_title(GTK_WINDOW(c->window), reply ? _("Reply") : _("New post"));
     gtk_window_set_transient_for(GTK_WINDOW(c->window), app_window());
     gtk_window_set_destroy_with_parent(GTK_WINDOW(c->window), TRUE);
     gtk_window_set_position(GTK_WINDOW(c->window), GTK_WIN_POS_CENTER_ON_PARENT);
@@ -933,6 +937,21 @@ void compose_show(void)
     g_free(m);
     gtk_misc_set_alignment(GTK_MISC(w), 0, 0.5);
     gtk_box_pack_start(GTK_BOX(vbox), w, FALSE, FALSE, 0);
+
+    /* what is being answered */
+    if (reply) {
+        char *t = g_markup_printf_escaped(_("↩ Replying to <b>@%s</b>: <i>%s</i>"),
+                                          reply->acct ? reply->acct : "",
+                                          reply->excerpt ? reply->excerpt : "");
+        char *em = emoji_markup(t);
+        w = gtk_label_new(NULL);
+        gtk_label_set_markup(GTK_LABEL(w), em);
+        gtk_label_set_ellipsize(GTK_LABEL(w), PANGO_ELLIPSIZE_END);
+        gtk_misc_set_alignment(GTK_MISC(w), 0, 0.5);
+        gtk_box_pack_start(GTK_BOX(vbox), w, FALSE, FALSE, 0);
+        g_free(em);
+        g_free(t);
+    }
 
     /* content warning (hidden until the ⚠ button) */
     c->cw_entry = gtk_entry_new();
@@ -1041,6 +1060,24 @@ void compose_show(void)
 
     gtk_widget_show_all(c->window);
     gtk_widget_hide(c->poll_box);
+
+    if (reply) {
+        /* mentions, the same visibility (or more private) and the CW */
+        GtkTextIter end;
+        c->reply_to = g_strdup(reply->id);
+        if (reply->mentions)
+            gtk_text_buffer_set_text(b, reply->mentions, -1);
+        gtk_text_buffer_get_end_iter(b, &end);
+        gtk_text_buffer_place_cursor(b, &end);
+        popup_hide(c);
+        for (i = 0; reply->visibility && i < G_N_ELEMENTS(VISIBILITY); i++)
+            if (strcmp(VISIBILITY[i].value, reply->visibility) == 0)
+                gtk_combo_box_set_active(GTK_COMBO_BOX(c->vis_combo), (int)i);
+        if (reply->spoiler && *reply->spoiler) {
+            gtk_entry_set_text(GTK_ENTRY(c->cw_entry), reply->spoiler);
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(c->cw_toggle), TRUE);
+        }
+    }
     update_media_buttons(c);
     gtk_widget_grab_focus(c->text);
 
@@ -1050,4 +1087,20 @@ void compose_show(void)
         net_request("GET", url, acc->token, NULL, instance_loaded, c);
         g_free(url);
     }
+}
+
+void compose_show(void)
+{
+    compose_open(NULL);
+}
+
+void compose_reply(const ComposeReply *r)
+{
+    if (open_compose) {
+        /* do not lose what is being written: bring it to the front */
+        gtk_window_present(GTK_WINDOW(open_compose->window));
+        app_status(_("Finish or close the post you are writing first."));
+        return;
+    }
+    compose_open(r);
 }
