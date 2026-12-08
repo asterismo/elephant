@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Elephant
+GenericName=Mastodon client
+GenericName[es]=Cliente de Mastodon
+Comment=Lightweight Mastodon client
+Comment[es]=Cliente de Mastodon liviano
+Exec=elephant
+Icon=elephant
+Terminal=false
+Categories=Network;InstantMessaging;GTK;
