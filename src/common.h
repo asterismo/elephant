@@ -6,7 +6,7 @@
 
 #include <glib.h>
 
-#define ELEPHANT_VERSION "0.1.4"
+#define ELEPHANT_VERSION "0.1.5"
 #define ELEPHANT_UA      "Elephant/" ELEPHANT_VERSION " (GTK2)"
 
 #ifdef ENABLE_NLS

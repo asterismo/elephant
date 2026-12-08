@@ -55,6 +55,10 @@ def status(sid):
     s["reblogs_count"] += 1 if sid in REB else 0
     s["mentions"] = [{"acct": "ana"}, {"acct": "santiago"}, {"acct": "lucia@astrodon.social"}]
     s["visibility"] = "private" if sid % 13 == 0 else "public"
+    s["quotes_count"] = sid % 4
+    s["quote_approval"] = {"automatic": ["public"], "manual": [],
+                           "current_user": "denied" if sid % 13 == 0 else
+                                           "manual" if sid % 5 == 0 else "automatic"}
     k = sid % 9
     if k == 1:
         s["content"] = ("<p>Júpiter esta noche con el refractor de 80 mm. Seeing regular, "

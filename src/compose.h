@@ -2,6 +2,8 @@
 #ifndef ELEPHANT_COMPOSE_H
 #define ELEPHANT_COMPOSE_H
 
+#include <glib.h>
+
 /* Opens the window (or brings it to the front if it is already open). */
 void compose_show(void);
 
@@ -13,8 +15,13 @@ typedef struct {
     const char *visibility;  /* public, unlisted, private, direct */
     const char *spoiler;     /* content warning to keep, or NULL */
     const char *excerpt;     /* beginning of its text, shown on top */
+    gboolean manual;         /* quote: the author approves it by hand */
 } ComposeReply;
 
 void compose_reply(const ComposeReply *r);
+
+/* Quote a post: a new post that shows it below (Mastodon 4.5+). Uses id,
+ * acct, excerpt and manual of the struct. */
+void compose_quote(const ComposeReply *r);
 
 #endif

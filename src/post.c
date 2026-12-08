@@ -40,6 +40,7 @@
 #define URI_REPLY     "elephant:reply"
 #define URI_BOOST     "elephant:boost"
 #define URI_FAV       "elephant:fav"
+#define URI_QUOTE     "elephant:quote"
 
 #define COLOR_FAV     "#e0a10b"   /* favorited: gold, like Mastodon */
 #define COLOR_BOOST   "#5b9cf2"   /* boosted */
@@ -264,7 +265,8 @@ static gboolean can_translate(const Status *s)
  * and what a reply or a translation uses. Kept on the footer label. */
 typedef struct {
     char *id, *url, *acct, *visibility, *spoiler, *mentions, *excerpt;
-    int replies, reblogs, favs;
+    int replies, reblogs, favs, quotes;
+    char *quote_policy;          /* NULL: the server has no quotes */
     gboolean favourited, reblogged;
     gboolean translatable, translated, translating, busy;
     GtkWidget *content;          /* the text label, for translations */
@@ -280,6 +282,7 @@ static void footer_free(gpointer p)
     g_free(f->spoiler);
     g_free(f->mentions);
     g_free(f->excerpt);
+    g_free(f->quote_policy);
     g_free(f);
 }
 
@@ -289,7 +292,12 @@ static gboolean can_boost(const Footer *f)
            strcmp(f->visibility, "unlisted") == 0;
 }
 
-/* ↩ 3   ↻ 5   ★ 2   Open   Translate — the first three are actions. */
+static gboolean can_quote(const Footer *f)
+{
+    return f->quote_policy && can_boost(f) && strcmp(f->quote_policy, "denied") != 0;
+}
+
+/* ↩ 3   ↻ 5   ❝ 1   ★ 2   Open   Translate — the first four are actions. */
 static void set_footer(GtkWidget *w)
 {
     Footer *f = g_object_get_data(G_OBJECT(w), "footer");
@@ -305,6 +313,15 @@ static void set_footer(GtkWidget *w)
     else   /* followers-only and direct posts cannot be boosted */
         g_string_append_printf(m, "<span foreground=\"%s\">\xf0\x9f\x94\x92 %d</span>    ",
                                grey, f->reblogs);
+    /* quote: a separate action, as Mastodon 4.5 offers it under the boost */
+    if (f->quote_policy) {
+        if (can_quote(f))
+            g_string_append_printf(m, "<a href=\"" URI_QUOTE "\"><span foreground=\"%s\">"
+                                   "<big>\xe2\x9d\x9d</big> %d</span></a>    ", grey, f->quotes);
+        else   /* the author does not allow it: shown, not clickable */
+            g_string_append_printf(m, "<span foreground=\"%s\" strikethrough=\"true\">"
+                                   "<big>\xe2\x9d\x9d</big> %d</span>    ", grey, f->quotes);
+    }
     g_string_append_printf(m, "<a href=\"" URI_FAV "\"><span foreground=\"%s\">"
                            "\xe2\x98\x85 %d</span></a>",
                            f->favourited ? COLOR_FAV : grey, f->favs);
@@ -404,6 +421,7 @@ static void action_done(NetResp *r, gpointer data)
         /* /reblog answers with the boost; the post is inside it */
         const Status *s = st->reblog ? st->reblog : st;
         f->favs = s->favourites;
+        f->quotes = s->quotes;
         f->reblogs = s->reblogs;
         f->replies = s->replies;
         f->favourited = s->favourited;
@@ -456,6 +474,18 @@ static void reply_to(Footer *f)
     compose_reply(&r);
 }
 
+static void quote(Footer *f)
+{
+    ComposeReply r;
+
+    memset(&r, 0, sizeof r);
+    r.id = f->id;
+    r.acct = f->acct;
+    r.excerpt = f->excerpt;
+    r.manual = strcmp(f->quote_policy, "automatic") != 0;
+    compose_quote(&r);
+}
+
 static gboolean link_activated(GtkLabel *l, const char *uri, gpointer data)
 {
     Footer *f = g_object_get_data(G_OBJECT(l), "footer");
@@ -469,6 +499,8 @@ static gboolean link_activated(GtkLabel *l, const char *uri, gpointer data)
         toggle_action(GTK_WIDGET(l), f, FALSE);
     else if (f && strcmp(uri, URI_REPLY) == 0)
         reply_to(f);
+    else if (f && strcmp(uri, URI_QUOTE) == 0 && can_quote(f))
+        quote(f);
     else if (!g_str_has_prefix(uri, "elephant:"))
         app_open_link(uri);
     return TRUE;
@@ -957,6 +989,8 @@ GtkWidget *post_new(const Status *st, int text_width)
         f->replies = s->replies;
         f->reblogs = s->reblogs;
         f->favs = s->favourites;
+        f->quotes = s->quotes;
+        f->quote_policy = g_strdup(s->quote_policy);
         f->favourited = s->favourited;
         f->reblogged = s->reblogged;
         f->translatable = content_label && can_translate(s);

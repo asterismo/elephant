@@ -41,6 +41,7 @@ typedef struct {
     int poll_n;
     GPtrArray *attachments;          /* Attachment* */
     char *reply_to;                  /* id of the post being answered */
+    char *quote_of;                  /* id of the post being quoted */
     InstanceLimits lim;
     gboolean busy;
 
@@ -753,6 +754,8 @@ static void publish(Compose *c)
     net_form_add(form, "visibility", VISIBILITY[vis < 0 ? 0 : vis].value);
     if (c->reply_to)
         net_form_add(form, "in_reply_to_id", c->reply_to);
+    if (c->quote_of)
+        net_form_add(form, "quoted_status_id", c->quote_of);
     if (lang >= 0)
         net_form_add(form, "language", LANGS[lang].code);
     if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(c->cw_toggle)) &&
@@ -880,6 +883,7 @@ static void window_destroyed(GtkWidget *w, gpointer data)
     g_ptr_array_unref(c->attachments);
     g_free(c->ac_query);
     g_free(c->reply_to);
+    g_free(c->quote_of);
     if (open_compose == c)
         open_compose = NULL;
     g_free(c);
@@ -897,7 +901,7 @@ static const char *ui_language(void)
     return lang;
 }
 
-static void compose_open(const ComposeReply *reply)
+static void compose_open(const ComposeReply *reply, gboolean quote)
 {
     Account *acc = app_account();
     Compose *c;
@@ -920,7 +924,8 @@ static void compose_open(const ComposeReply *reply)
     api_parse_instance(NULL, &c->lim);   /* defaults until the server answers */
 
     c->window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-    gtk_window_set_title(GTK_WINDOW(c->window), reply ? _("Reply") : _("New post"));
+    gtk_window_set_title(GTK_WINDOW(c->window),
+                         quote ? _("Quote") : reply ? _("Reply") : _("New post"));
     gtk_window_set_transient_for(GTK_WINDOW(c->window), app_window());
     gtk_window_set_destroy_with_parent(GTK_WINDOW(c->window), TRUE);
     gtk_window_set_position(GTK_WINDOW(c->window), GTK_WIN_POS_CENTER_ON_PARENT);
@@ -940,7 +945,8 @@ static void compose_open(const ComposeReply *reply)
 
     /* what is being answered */
     if (reply) {
-        char *t = g_markup_printf_escaped(_("↩ Replying to <b>@%s</b>: <i>%s</i>"),
+        char *t = g_markup_printf_escaped(quote ? _("\xe2\x9d\x9d Quoting <b>@%s</b>: <i>%s</i>")
+                                                : _("↩ Replying to <b>@%s</b>: <i>%s</i>"),
                                           reply->acct ? reply->acct : "",
                                           reply->excerpt ? reply->excerpt : "");
         char *em = emoji_markup(t);
@@ -951,6 +957,16 @@ static void compose_open(const ComposeReply *reply)
         gtk_box_pack_start(GTK_BOX(vbox), w, FALSE, FALSE, 0);
         g_free(em);
         g_free(t);
+        if (quote && reply->manual) {
+            w = gtk_label_new(NULL);
+            m = g_markup_printf_escaped("<small><span foreground=\"%s\">%s</span></small>",
+                                        theme_secondary(),
+                                        _("The author approves quotes by hand: it will show once accepted."));
+            gtk_label_set_markup(GTK_LABEL(w), m);
+            g_free(m);
+            gtk_misc_set_alignment(GTK_MISC(w), 0, 0.5);
+            gtk_box_pack_start(GTK_BOX(vbox), w, FALSE, FALSE, 0);
+        }
     }
 
     /* content warning (hidden until the ⚠ button) */
@@ -1061,7 +1077,9 @@ static void compose_open(const ComposeReply *reply)
     gtk_widget_show_all(c->window);
     gtk_widget_hide(c->poll_box);
 
-    if (reply) {
+    if (reply && quote) {
+        c->quote_of = g_strdup(reply->id);
+    } else if (reply) {
         /* mentions, the same visibility (or more private) and the CW */
         GtkTextIter end;
         c->reply_to = g_strdup(reply->id);
@@ -1091,7 +1109,17 @@ static void compose_open(const ComposeReply *reply)
 
 void compose_show(void)
 {
-    compose_open(NULL);
+    compose_open(NULL, FALSE);
+}
+
+void compose_quote(const ComposeReply *r)
+{
+    if (open_compose) {
+        gtk_window_present(GTK_WINDOW(open_compose->window));
+        app_status(_("Finish or close the post you are writing first."));
+        return;
+    }
+    compose_open(r, TRUE);
 }
 
 void compose_reply(const ComposeReply *r)
@@ -1102,5 +1130,5 @@ void compose_reply(const ComposeReply *r)
         app_status(_("Finish or close the post you are writing first."));
         return;
     }
-    compose_open(r);
+    compose_open(r, FALSE);
 }

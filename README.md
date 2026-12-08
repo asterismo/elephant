@@ -25,7 +25,7 @@ Elephant no baja esa página: le pide al servidor solo los datos (en JSON) y
 los muestra con GTK2, igual que un cliente de correo muestra los mails. Así
 funcionan también Tusky en Android o Tokodon en KDE.
 
-## Qué hace (versión 0.1.4)
+## Qué hace (versión 0.1.5)
 
 **Columnas**
 - **Inicio**, **Notificaciones**, **Este servidor**, **Federada** y
@@ -59,8 +59,13 @@ funcionan también Tusky en Android o Tokodon en KDE.
   igual que RhinoChat.
 - **Traducir**: las publicaciones en otro idioma tienen el enlace
   "Translate", que usa el traductor de tu servidor; "Show original" vuelve.
-- Al pie de cada publicación: **↩ responder**, **↻ boost** y **★ favorito**,
-  con sus contadores. El boost y el favorito se marcan en color cuando
+- Al pie de cada publicación: **↩ responder**, **↻ boost**, **❝ citar** y
+  **★ favorito**, con sus contadores. Citar va aparte del boost (en la web
+  de Mastodon es una pregunta después del boost): abre la ventana de
+  publicación con "Quoting @autor…" y la publicación nueva muestra la
+  citada debajo. Necesita un servidor con Mastodon 4.5 o más nuevo; si el
+  autor no permite citas, las comillas aparecen tachadas, y si las aprueba
+  a mano, la ventana lo avisa. El boost y el favorito se marcan en color cuando
   están activos y otro clic los deshace; las publicaciones solo para
   seguidores o privadas muestran 🔒 en lugar del boost, porque no se
   pueden compartir. **Responder** abre la ventana de publicación con
@@ -162,7 +167,7 @@ cd elephant
 ./install.sh --package
 ```
 
-Eso usa `slackbuild/build-all.sh`: arma `elephant-0.1.4.tar.gz` con el
+Eso usa `slackbuild/build-all.sh`: arma `elephant-0.1.5.tar.gz` con el
 código, corre `slackbuild/elephant.SlackBuild` y lo instala con
 `upgradepkg`. El paquete queda en `/tmp`. El SlackBuild detecta solo si la
 máquina es i586/i686 (32 bits) o x86_64, y también sirve suelto, al estilo

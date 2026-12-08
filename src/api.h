@@ -27,6 +27,10 @@ struct Status {
     int replies, reblogs, favourites;
     gboolean favourited, reblogged;   /* by the logged-in account */
     GPtrArray *mentions;              /* acct of each mentioned account */
+    int quotes;                       /* quotes_count (Mastodon 4.5+) */
+    char *quote_policy;               /* quote_approval.current_user: automatic,
+                                         manual, denied, unknown; NULL if the
+                                         server does not have quotes */
 
     char *acct;          /* author */
     char *display_name;

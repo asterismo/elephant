@@ -78,6 +78,8 @@ static Status *parse_status(json_object *o)
     s->favourites = get_int(o, "favourites_count");
     s->favourited = get_bool(o, "favourited");
     s->reblogged = get_bool(o, "reblogged");
+    s->quotes = get_int(o, "quotes_count");
+    s->quote_policy = dup_str(get_obj(o, "quote_approval", json_type_object), "current_user");
     s->mentions = g_ptr_array_new_with_free_func(g_free);
     {
         json_object *ms = get_obj(o, "mentions", json_type_array);
@@ -146,6 +148,7 @@ void status_free(Status *s)
         g_ptr_array_unref(s->media);
     if (s->mentions)
         g_ptr_array_unref(s->mentions);
+    g_free(s->quote_policy);
     status_free(s->reblog);
     g_free(s);
 }
