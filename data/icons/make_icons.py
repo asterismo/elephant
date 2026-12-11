@@ -2,10 +2,13 @@
 # make_icons.py - dibuja el ícono y el logo de Elephant en estilo GNUstep /
 # WindowMaker, con las mismas reglas que los programas de Santiago Roland
 # Alvarez (@asterismo) (RhinoChat, LynxView, PelicanMail...):
-#   - el ÍCONO (elephant.svg/.png): lo que hace el programa en grande (unas
-#     tarjetas de publicaciones, como las columnas de Mastodon) y el elefante
-#     chico abajo a la izquierda. Es el de la ventana, la barra de tareas,
-#     el menú y el dock. De 16 a 24 px va sin el elefante.
+#   - el ÍCONO (elephant.svg/.png): la cabeza del elefante del logo, sin la
+#     publicación y en azul violáceo, para que en la barra de tareas se
+#     reconozca enseguida como un programa de Mastodon (sin copiar su logo,
+#     que es marca registrada). Es el de la ventana, la barra de tareas, el
+#     menú y el dock. De 16 a 32 px el contorno va más grueso. (Hasta la
+#     0.2.0 eran dos tarjetas de publicaciones con el elefante chico; el
+#     usuario eligió este, el candidato «A», el 11/12/2026.)
 #   - el LOGO (elephant-logo.svg/.png): el elefante de perfil, mirando a la
 #     derecha, sosteniendo una publicación con la trompa. Va en Ayuda →
 #     Acerca de y en el README.
@@ -119,23 +122,18 @@ def thick(svg, width):
     return svg.replace('stroke-width="1" stroke-linejoin', f'stroke-width="{width}" stroke-linejoin')
 
 
-def big_object():
-    """(dibujo, sombra, caja x0 y0 w h): dos publicaciones, una detrás de la otra."""
-    global LINE
-    keep, LINE = LINE, LINE.replace('stroke-width="1"', 'stroke-width=".5"')   # se agranda ~2 veces
-    try:
-        obj = card(3, 0, 22, 17, 5, "cback", lines=False) + card(0, 4, 24, 18, -3)
-        sh = '<rect x="3" y="0" width="22" height="17" transform="rotate(5 14 8.5)"/>' \
-             '<rect x="0" y="4" width="24" height="18" transform="rotate(-3 12 13)"/>'
-        return obj, sh, (-.5, -.5, 26, 23.5)
-    finally:
-        LINE = keep
+# ---- el ícono: el elefante solo, en azul violáceo ----------------------
+icon_defs = (CARD_DEFS + rg("ele", "#b9bcff", "#4f4fd8", .38, .28, .85)
+             + rg("eear", "#a9adff", "#4344c4", .55, .35, .8)
+             + lg("einner", "#f3c3cb", "#c98a98") + lg("tusk", "#fffaf0", "#d8c49c"))
+ICON_TRUNK = "#6466e6"      # la trompa, del mismo azul que la piel
+ICON_FRAME = 'transform="translate(5 1) scale(1.02)"'
 
 
 APP = "elephant"
 TITLE = "Elephant"
 SIZES = (16, 22, 24, 32, 48, 64, 128, 256)   # el ícono
-SMALL = 24                                   # hasta acá, sin el elefante
+SMALL = 32                                   # hasta acá, contorno más grueso
 LOGO_SIZES = (48, 64, 128, 256)              # el logo
 
 
@@ -147,22 +145,17 @@ def logo_svg():
             f'{ele}</svg>\n')
 
 
-def icon_svg(animal=True):
-    obj, osh, (x0, y0, w, h) = big_object()
-    s = min(50 / w, 47 / h)
-    big = (f'transform="translate({64 - 6 - (w + x0) * s:.2f} {5 + (47 - h * s) / 2 - y0 * s:.2f}) '
-           f'scale({s:.3f})"')
-    out = (f'<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">'
-           f'<!-- {TITLE}: ícono de Santiago Roland Alvarez (@asterismo), CC BY-SA 4.0 -->'
-           f'<defs>{COMMON}{ele_defs}</defs>'
-           f'<g opacity=".38" filter="url(#sh)" transform="translate(2.2 2.6)"><g {big}>{osh}</g></g>'
-           f'<g {big}>{obj}</g>')
-    if animal:
-        head = "".join(re.findall(r'<path d="[^"]*"/>', ele_sh))   # sombra de cabeza y oreja
-        t = 'transform="translate(1 29) scale(.5)"'
-        out += (f'<g opacity=".45" filter="url(#sh)" transform="translate(1.4 1.6)"><g {t}>{head}</g></g>'
-                f'<g {t}>{thick(ANIMAL, 1.8).replace("stroke-width=\"8.6\"", "stroke-width=\"9.8\"")}</g>')
-    return out + '</svg>\n'
+def icon_svg(small=False):
+    animal = ANIMAL.replace('stroke="#8994a8" stroke-width="6.6"',
+                            f'stroke="{ICON_TRUNK}" stroke-width="6.6"')
+    if small:
+        animal = thick(animal, 1.6)
+    head = "".join(re.findall(r'<path d="[^"]*"/>', ele_sh))   # sombra de cabeza y oreja
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">'
+            f'<!-- {TITLE}: ícono de Santiago Roland Alvarez (@asterismo), CC BY-SA 4.0 -->'
+            f'<defs>{COMMON}{icon_defs}</defs>'
+            f'<g opacity=".38" filter="url(#sh)" transform="translate(1.6 2)"><g {ICON_FRAME}>{head}</g></g>'
+            f'<g {ICON_FRAME}>{animal}</g></svg>\n')
 
 
 def render(svg_path, png_path, size):
@@ -193,7 +186,7 @@ def make(base):
     write(svg, icon_svg())
     tmp = tempfile.mkdtemp()
     small = os.path.join(tmp, APP + "-chico.svg")
-    write(small, icon_svg(animal=False))
+    write(small, icon_svg(small=True))
     for n in SIZES:
         render(small if n <= SMALL else svg, path_for(base, APP, n), n)
     svg = path_for(base, APP + "-logo")
@@ -207,7 +200,7 @@ def sheet(out):
     """Ícono (con y sin elefante) y logo a 128 y 48 px (necesita ImageMagick)."""
     tmp = tempfile.mkdtemp()
     pngs = []
-    for name, text in (("icono", icon_svg()), ("icono-chico", icon_svg(False)), ("logo", logo_svg())):
+    for name, text in (("icono", icon_svg()), ("icono-chico", icon_svg(True)), ("logo", logo_svg())):
         p = os.path.join(tmp, name + ".svg")
         write(p, text)
         for n in (128, 48, 24):

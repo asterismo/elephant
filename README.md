@@ -358,9 +358,10 @@ Dos dibujos, en `data/icons/make_icons.py`, con las mismas reglas que los
 logos de la Herd Desktop Suite (estilo GNUstep / WindowMaker: luz arriba a
 la izquierda, sombra suave y contorno fino):
 
-- **El ícono** (`elephant.svg` y PNG de 16 a 256 px): dos publicaciones en
-  grande, con el elefante chico abajo a la izquierda; de 16 a 24 px, sin el
-  elefante. Es el de la ventana, la barra de tareas, el menú y el dock.
+- **El ícono** (`elephant.svg` y PNG de 16 a 256 px): la cabeza del
+  elefante en azul violáceo, para reconocerlo enseguida en la barra de
+  tareas; de 16 a 32 px, con el contorno más grueso. Es el de la ventana,
+  la barra de tareas, el menú y el dock.
 - **El logo** (`elephant-logo.svg` y PNG de 48 a 256 px): el elefante de
   perfil sosteniendo una publicación con la trompa. Va en *Help → About* y
   en este README.
