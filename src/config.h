@@ -14,8 +14,9 @@ typedef enum {
 typedef struct {
     char *browser;          /* command that opens web links */
     char *media_player;     /* command that plays video/audio URLs */
-    int   refresh_minutes;  /* timelines: automatic refresh, 0 = off */
-    int   notif_minutes;    /* notifications column, 0 = off */
+    int   focus_seconds;    /* refresh while the window is in front, 0 = off */
+    int   idle_minutes;     /* refresh while it is in the background, 0 = off */
+    gboolean live;          /* streaming: new posts arrive by themselves */
     int   max_posts;        /* posts kept in memory, per column */
     char **columns;         /* visible columns: home, notifications, local,
                                federated, explore */

@@ -11,6 +11,8 @@ import json
 import os
 import re
 import sys
+import threading
+import time
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -19,6 +21,9 @@ PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8099
 MEDIA = sys.argv[2] if len(sys.argv) > 2 else "/tmp/mock_media"
 BASE = f"http://127.0.0.1:{PORT}"
 NOW = datetime.now(timezone.utc)
+STREAM_EVERY = float(os.environ.get("MOCK_STREAM_EVERY", "4"))
+STREAM_ID = [90000]
+LOCK = threading.Lock()
 
 NAMES = [("ana", "Ana Pérez 🇺🇾"), ("observatorio", "Observatorio 🔭"),
          ("lucia", "Lucía"), ("bot", ""), ("pedro", "Pedro <script>")]
@@ -54,7 +59,14 @@ def status(sid):
     s["reblogged"] = sid in REB
     s["favourites_count"] += 1 if sid in FAV else 0
     s["reblogs_count"] += 1 if sid in REB else 0
-    s["mentions"] = [{"acct": "ana"}, {"acct": "santiago"}, {"acct": "lucia@astrodon.social"}]
+    s["mentions"] = [{"acct": "ana", "id": "0", "url": f"{BASE}/@ana"},
+                     {"acct": "santiago", "id": "1000", "url": f"{BASE}/@santiago"},
+                     {"acct": "lucia@astrodon.social", "id": "3", "url": "https://astrodon.social/@lucia"}]
+    s["in_reply_to_id"] = None
+    if sid % 7 == 0:   # a quote-like link to a post on another server
+        s["content"] += ('<p>RE: <a href="https://astrodon.social/@lucia/1500">'
+                         'astrodon.social/@lucia/1500</a> y '
+                         '<a href="https://example.com/noticia">un enlace común</a></p>')
     s["visibility"] = "direct" if sid % 17 == 0 else "private" if sid % 13 == 0 else "public"
     s["quotes_count"] = sid % 4
     s["quote_approval"] = {"automatic": ["public"], "manual": [],
@@ -80,7 +92,7 @@ def status(sid):
         s["reblog"] = status(sid + 5000) if sid < 5000 else None
         s["content"] = ""
     elif k == 4:
-        s["media_attachments"] = [media("image", sid + j, f"foto {j}") for j in range(4)]
+        s["media_attachments"] = [media("image", sid + j, f"foto {j}" if j != 2 else None) for j in range(4)]
     elif k == 5:
         s["media_attachments"] = [media("video", sid, "un video")]
         s["media_attachments"][0]["url"] = "https://example.com/video.mp4"
@@ -101,6 +113,50 @@ PENDING = {}
 PEOPLE = [("ana", "Ana Pérez 🇺🇾"), ("anibal", "Aníbal"), ("ana@astrodon.social", "Ana (astro)"),
           ("lucia", "Lucía"), ("luchuco", "Luchuco Cadáver"), ("observatorio", "Observatorio 🔭")]
 TAGS = ["astro", "astronomia", "astrophotography", "astrofotografia", "luna", "jupiter"]
+
+
+FOLLOWING = set()
+
+
+def full_account(i):
+    a = account(i)
+    a.update({"url": f"{BASE}/@{a['acct']}", "header_static": None,
+              "note": f"<p>Perfil de prueba número {i}. Me gustan los refractores y la "
+                      f"<a href=\"{BASE}/tags/astro\" class=\"mention hashtag\">#<span>astro</span></a>. 🔭</p>",
+              "fields": [{"name": "Web", "value": "<a href=\"https://example.com\">example.com</a>"},
+                         {"name": "Ciudad", "value": "Montevideo"}],
+              "followers_count": 120 + i, "following_count": 80 + i % 9, "statuses_count": 300 + i,
+              "locked": i % 4 == 1, "bot": a["acct"] == "bot", "created_at": "2022-11-01T00:00:00.000Z"})
+    return a
+
+
+def relationship(i):
+    return {"id": str(i), "following": i in FOLLOWING, "requested": False, "followed_by": i % 2 == 0}
+
+
+def context(sid):
+    anc = [status(sid - 2), status(sid - 1)]
+    anc[1]["in_reply_to_id"] = str(sid - 2)
+    desc = [status(sid + 101), status(sid + 102), status(sid + 103), status(sid + 104)]
+    desc[0]["in_reply_to_id"] = str(sid)
+    desc[1]["in_reply_to_id"] = str(sid + 101)
+    desc[2]["in_reply_to_id"] = str(sid + 102)
+    desc[3]["in_reply_to_id"] = str(sid)
+    for d in anc + desc:
+        d["media_attachments"] = []
+    return {"ancestors": anc, "descendants": desc}
+
+
+def resolve(q):
+    m = re.match(r"https?://[^/]+/@([^/]+)/(\d+)$", q)
+    if m:
+        return {"accounts": [], "hashtags": [], "statuses": [status(int(m.group(2)))]}
+    m = re.match(r"https?://[^/]+/@([^/@]+)$", q)
+    if m:
+        names = [n for n, _ in NAMES]
+        if m.group(1) in names:
+            return {"accounts": [full_account(names.index(m.group(1)))], "hashtags": [], "statuses": []}
+    return {"accounts": [], "hashtags": [], "statuses": []}
 
 
 def search(q, kind):
@@ -153,6 +209,13 @@ class H(BaseHTTPRequestHandler):
             return self.send(202 if video else 200,
                              {"id": mid, "type": "video" if video else "image",
                               "url": None if video else f"{BASE}/media/photo0.png", "description": desc})
+        m = re.match(r"/api/v1/accounts/(\d+)/(follow|unfollow)$", self.path)
+        if m:
+            self.raw()
+            i = int(m.group(1))
+            (FOLLOWING.add if m.group(2) == "follow" else FOLLOWING.discard)(i)
+            sys.stderr.write(f"MOCK ACTION {m.group(2)} {i}\n")
+            return self.send(200, relationship(i))
         m = re.match(r"/api/v1/statuses/(\d+)/(favourite|unfavourite|reblog|unreblog)$", self.path)
         if m:
             self.raw()
@@ -195,6 +258,44 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, {})
         self.send(404, {"error": "Not found"})
 
+    def stream(self, path):
+        """Server-Sent Events like Mastodon's streaming API: a heartbeat,
+        then a new post every STREAM_EVERY seconds (a follow notification
+        on the notification stream, and a delete now and then)."""
+        if not self.authed():
+            return self.send(401, {"error": "This method requires an authenticated user"})
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        sys.stderr.write(f"MOCK STREAM open {path}\n")
+        try:
+            self.wfile.write(b":)\n\n")
+            self.wfile.flush()
+            n = 0
+            while True:
+                time.sleep(STREAM_EVERY)
+                n += 1
+                with LOCK:
+                    STREAM_ID[0] += 1
+                    sid = STREAM_ID[0]
+                if path.endswith("/notification"):
+                    if n % 2:
+                        continue
+                    ev = {"id": str(sid), "type": "follow", "account": account(sid),
+                          "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")}
+                    msg = "event: notification\ndata: " + json.dumps(ev) + "\n\n"
+                else:
+                    st = status(sid)
+                    st["created_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+                    st["content"] = f"<p>En vivo #{sid} por {path.rsplit('/', 1)[1]}</p>"
+                    st["media_attachments"] = []
+                    msg = "event: update\ndata: " + json.dumps(st) + "\n\n"
+                self.wfile.write(b":thump\n\n" + msg.encode())
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            sys.stderr.write(f"MOCK STREAM closed {path}\n")
+
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
         q = dict(urllib.parse.parse_qsl(u.query))
@@ -213,13 +314,45 @@ class H(BaseHTTPRequestHandler):
             return self.send(401, {"error": "The access token is invalid"})
         if u.path == "/api/v2/instance":
             return self.send(200, {"configuration": {"statuses": {"max_characters": 500, "max_media_attachments": 4},
-                                                     "polls": {"max_options": 4, "max_characters_per_option": 50}}})
+                                                     "polls": {"max_options": 4, "max_characters_per_option": 50},
+                                                     "urls": {"streaming": f"ws://127.0.0.1:{PORT}"}}})
+        if u.path.startswith("/api/v1/streaming"):
+            return self.stream(u.path)
         if u.path.startswith("/api/v1/media/"):
             mid = u.path.rsplit("/", 1)[1]
             if PENDING.get(mid, 0) > 0:
                 PENDING[mid] -= 1
                 return self.send(206, {"id": mid, "url": None})
             return self.send(200, {"id": mid, "url": f"{BASE}/media/photo0.png"})
+        m = re.match(r"/api/v1/accounts/(\d+)$", u.path)
+        if m:
+            return self.send(200, full_account(int(m.group(1))))
+        if u.path == "/api/v1/accounts/relationships":
+            ids = urllib.parse.parse_qs(u.query).get("id[]", [])
+            return self.send(200, [relationship(int(i)) for i in ids])
+        m = re.match(r"/api/v1/accounts/(\d+)/statuses$", u.path)
+        if m:
+            i = int(m.group(1)) % len(NAMES)
+            ids = [k for k in range(1999, 1500, -1) if k % len(NAMES) == i]
+            if "max_id" in q:
+                ids = [k for k in ids if k < int(q["max_id"])]
+            return self.send(200, [status(k) for k in ids[:int(q.get("limit", 20))]])
+        m = re.match(r"/api/v1/accounts/(\d+)/(followers|following)$", u.path)
+        if m:
+            return self.send(200, [account(k) for k in range(12)])
+        m = re.match(r"/api/v1/statuses/(\d+)/(favourited_by|reblogged_by)$", u.path)
+        if m:
+            st = status(int(m.group(1)))
+            n = st["favourites_count" if m.group(2) == "favourited_by" else "reblogs_count"]
+            return self.send(200, [account(k) for k in range(n)])
+        m = re.match(r"/api/v1/statuses/(\d+)/context$", u.path)
+        if m:
+            return self.send(200, context(int(m.group(1))))
+        m = re.match(r"/api/v1/statuses/(\d+)$", u.path)
+        if m:
+            return self.send(200, status(int(m.group(1))))
+        if u.path == "/api/v2/search" and q.get("resolve") == "true":
+            return self.send(200, resolve(q.get("q", "")))
         if u.path == "/api/v2/search":
             return self.send(200, search(q.get("q", "").lower(), q.get("type")))
         if u.path == "/api/v1/accounts/verify_credentials":

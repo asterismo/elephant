@@ -11,6 +11,9 @@ typedef struct {
     char *token;
     char *acct;           /* user@host */
     char *avatar;         /* URL of the static avatar, or NULL */
+    /* not saved: where the streaming API is (from /api/v2/instance) */
+    char *streaming;
+    int   streaming_state;  /* 0 unknown, 1 asking, 2 known */
 } Account;
 
 /* Every logged-in account is kept in ~/.config/elephant/accounts.ini,

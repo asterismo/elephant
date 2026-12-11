@@ -39,6 +39,7 @@ void account_free(Account *a)
     }
     g_free(a->acct);
     g_free(a->avatar);
+    g_free(a->streaming);
     g_free(a);
 }
 

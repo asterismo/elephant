@@ -392,3 +392,209 @@ void net_form_add(GString *form, const char *key, const char *value)
     g_string_append_printf(form, "%s=%s", key, v);
     g_free(v);
 }
+
+/* ------------------------------------------------------------- streaming */
+
+/* A long-lived Server-Sent Events connection (Mastodon's streaming API).
+ * One thread per stream reads the events and hands each one to the main
+ * thread. On errors it reconnects by itself, waiting a little longer each
+ * time. Mastodon sends a heartbeat every ~15 s, so a connection that stays
+ * silent for a minute is taken as dead. */
+struct _NetStream {
+    gint refs;
+    gint stop;                       /* atomic: set by net_stream_close */
+    gboolean closed;                 /* main thread only */
+    char *url, *token;
+    NetStreamEvent on_event;
+    NetStreamState on_state;
+    gpointer data;
+    /* thread side */
+    GString *line, *event, *payload;
+    gboolean connected;
+    CURL *curl;
+};
+
+typedef struct {
+    NetStream *s;
+    char *event, *payload;           /* NULL event: a state change */
+    gboolean connected;
+} StreamMsg;
+
+static void stream_unref(NetStream *s)
+{
+    if (!g_atomic_int_dec_and_test(&s->refs))
+        return;
+    g_free(s->url);
+    if (s->token) {
+        memset(s->token, 0, strlen(s->token));
+        g_free(s->token);
+    }
+    g_free(s);
+}
+
+static gboolean stream_deliver(gpointer p)
+{
+    StreamMsg *m = p;
+
+    if (!m->s->closed) {
+        if (m->event)
+            m->s->on_event(m->event, m->payload, m->s->data);
+        else if (m->s->on_state)
+            m->s->on_state(m->connected, m->s->data);
+    }
+    stream_unref(m->s);
+    g_free(m->event);
+    g_free(m->payload);
+    g_free(m);
+    return FALSE;
+}
+
+static void stream_post(NetStream *s, const char *event, const char *payload, gboolean connected)
+{
+    StreamMsg *m = g_new0(StreamMsg, 1);
+    g_atomic_int_inc(&s->refs);
+    m->s = s;
+    m->event = g_strdup(event);
+    m->payload = g_strdup(payload);
+    m->connected = connected;
+    g_idle_add(stream_deliver, m);
+}
+
+/* One line of the event stream (without its newline). */
+static void stream_line(NetStream *s, const char *l)
+{
+    if (*l == '\0') {                       /* blank line: dispatch */
+        if (s->event->len && s->payload->len)
+            stream_post(s, s->event->str, s->payload->str, FALSE);
+        g_string_truncate(s->event, 0);
+        g_string_truncate(s->payload, 0);
+    } else if (*l == ':') {
+        /* comment or heartbeat */
+    } else if (g_str_has_prefix(l, "event:")) {
+        g_string_assign(s->event, g_strstrip((char *)l + 6));
+    } else if (g_str_has_prefix(l, "data:")) {
+        const char *d = l + 5;
+        if (*d == ' ')
+            d++;
+        if (s->payload->len)
+            g_string_append_c(s->payload, '\n');
+        g_string_append(s->payload, d);
+    }
+}
+
+static size_t stream_write(void *ptr, size_t size, size_t n, void *ud)
+{
+    NetStream *s = ud;
+    const char *p = ptr;
+    size_t len = size * n, i;
+    long code = 0;
+
+    if (g_atomic_int_get(&s->stop))
+        return 0;
+    if (!s->connected) {
+        curl_easy_getinfo(s->curl, CURLINFO_RESPONSE_CODE, &code);
+        if (code != 200)
+            return 0;                       /* an error page, not a stream */
+        s->connected = TRUE;
+        stream_post(s, NULL, NULL, TRUE);
+    }
+    for (i = 0; i < len; i++) {
+        if (p[i] == '\n') {
+            if (s->line->len && s->line->str[s->line->len - 1] == '\r')
+                g_string_truncate(s->line, s->line->len - 1);
+            stream_line(s, s->line->str);
+            g_string_truncate(s->line, 0);
+        } else if (s->line->len < 4 * 1024 * 1024) {
+            g_string_append_c(s->line, p[i]);
+        }
+    }
+    return len;
+}
+
+static int stream_progress(void *ud, curl_off_t a, curl_off_t b, curl_off_t c, curl_off_t d)
+{
+    NetStream *s = ud;
+    (void)a; (void)b; (void)c; (void)d;
+    return g_atomic_int_get(&s->stop) ? 1 : 0;
+}
+
+static gpointer stream_thread(gpointer data)
+{
+    NetStream *s = data;
+    int wait = 2;
+
+    s->line = g_string_new(NULL);
+    s->event = g_string_new(NULL);
+    s->payload = g_string_new(NULL);
+    while (!g_atomic_int_get(&s->stop)) {
+        struct curl_slist *hdr = NULL;
+        CURL *c = new_handle(s->url, 0L);
+        int i;
+
+        if (c) {
+            char *a = s->token ? g_strdup_printf("Authorization: Bearer %s", s->token) : NULL;
+            if (a)
+                hdr = curl_slist_append(hdr, a);
+            g_free(a);
+            hdr = curl_slist_append(hdr, "Accept: text/event-stream");
+            curl_easy_setopt(c, CURLOPT_HTTPHEADER, hdr);
+            curl_easy_setopt(c, CURLOPT_ACCEPT_ENCODING, NULL);   /* no buffering by gzip */
+            curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, stream_write);
+            curl_easy_setopt(c, CURLOPT_WRITEDATA, s);
+            curl_easy_setopt(c, CURLOPT_NOPROGRESS, 0L);
+            curl_easy_setopt(c, CURLOPT_XFERINFOFUNCTION, stream_progress);
+            curl_easy_setopt(c, CURLOPT_XFERINFODATA, s);
+            curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 1L);
+            curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, 60L);
+            s->curl = c;
+            s->connected = FALSE;
+            g_string_truncate(s->line, 0);
+            g_string_truncate(s->event, 0);
+            g_string_truncate(s->payload, 0);
+            curl_easy_perform(c);
+            if (s->connected) {
+                wait = 2;                   /* it worked for a while */
+                stream_post(s, NULL, NULL, FALSE);
+            }
+            s->curl = NULL;
+            curl_easy_cleanup(c);
+            curl_slist_free_all(hdr);
+        }
+        /* wait before reconnecting, checking for a stop twice a second */
+        for (i = 0; i < wait * 2 && !g_atomic_int_get(&s->stop); i++)
+            g_usleep(G_USEC_PER_SEC / 2);
+        wait = MIN(wait * 2, 120);
+    }
+    g_string_free(s->line, TRUE);
+    g_string_free(s->event, TRUE);
+    g_string_free(s->payload, TRUE);
+    stream_unref(s);
+    return NULL;
+}
+
+NetStream *net_stream_open(const char *url, const char *token,
+                           NetStreamEvent on_event, NetStreamState on_state,
+                           gpointer data)
+{
+    NetStream *s = g_new0(NetStream, 1);
+    GThread *t;
+
+    s->refs = 2;                     /* the caller and the thread */
+    s->url = g_strdup(url);
+    s->token = g_strdup(token);
+    s->on_event = on_event;
+    s->on_state = on_state;
+    s->data = data;
+    t = g_thread_new("stream", stream_thread, s);
+    g_thread_unref(t);
+    return s;
+}
+
+void net_stream_close(NetStream *s)
+{
+    if (!s)
+        return;
+    s->closed = TRUE;                /* no callback runs after this */
+    g_atomic_int_set(&s->stop, 1);
+    stream_unref(s);
+}

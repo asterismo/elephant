@@ -15,6 +15,7 @@
 #include "post.h"
 #include "account.h"
 #include "app.h"
+#include "browse.h"
 #include "compose.h"
 #include "config.h"
 #include "emoji.h"
@@ -41,6 +42,10 @@
 #define URI_BOOST     "elephant:boost"
 #define URI_FAV       "elephant:fav"
 #define URI_QUOTE     "elephant:quote"
+#define URI_THREAD    "elephant:thread"     /* the number of replies */
+#define URI_FAVS      "elephant:favs"       /* the number of favorites */
+#define URI_BOOSTS    "elephant:boosts"     /* the number of boosts */
+#define URI_PROFILE   "elephant:profile"
 
 #define COLOR_FAV     "#e0a10b"   /* favorited: gold, like Mastodon */
 #define COLOR_BOOST   "#5b9cf2"   /* boosted */
@@ -156,7 +161,7 @@ static void avatar_loaded(GdkPixbuf *pb, gpointer data)
     g_free(r);
 }
 
-static void load_avatar(GtkWidget *img, const char *url)
+static void load_avatar_size(GtkWidget *img, const char *url, int size)
 {
     GdkPixbuf *pb;
     AvatarReq *r;
@@ -166,7 +171,7 @@ static void load_avatar(GtkWidget *img, const char *url)
         avatar_cache = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
     if (!url || !*url)
         return;
-    key = g_strconcat(view_get() == VIEW_STYLED ? "r " : "s ", url, NULL);
+    key = g_strdup_printf("%c%d %s", view_get() == VIEW_STYLED ? 'r' : 's', size, url);
     pb = g_hash_table_lookup(avatar_cache, key);
     if (pb) {
         gtk_image_set_from_pixbuf(GTK_IMAGE(img), pb);
@@ -176,7 +181,20 @@ static void load_avatar(GtkWidget *img, const char *url)
     r = g_new0(AvatarReq, 1);
     r->img = g_object_ref(img);
     r->key = key;
-    net_image(url, POST_AVATAR_SIZE, POST_AVATAR_SIZE, avatar_loaded, r);
+    net_image(url, size, size, avatar_loaded, r);
+}
+
+static void load_avatar(GtkWidget *img, const char *url)
+{
+    load_avatar_size(img, url, POST_AVATAR_SIZE);
+}
+
+GtkWidget *post_avatar(const char *url, int size)
+{
+    GtkWidget *img = gtk_image_new();
+    gtk_widget_set_size_request(img, size, size);
+    load_avatar_size(img, url, size);
+    return img;
 }
 
 static void track_label(GtkWidget *post, GtkWidget *label)
@@ -297,18 +315,24 @@ static gboolean can_quote(const Footer *f)
     return f->quote_policy && can_boost(f) && strcmp(f->quote_policy, "denied") != 0;
 }
 
-/* ↩ 3   ↻ 5   ❝ 1   ★ 2   Open   Translate — the first four are actions. */
+/* ↩ 3   ↻ 5   ❝ 1   ★ 2   Open   Translate */
 static void set_footer(GtkWidget *w)
 {
     Footer *f = g_object_get_data(G_OBJECT(w), "footer");
     const char *grey = theme_secondary();
     GString *m = g_string_new("<small>");
 
-    g_string_append_printf(m, "<a href=\"" URI_REPLY "\"><span foreground=\"%s\">"
-                           "\xe2\x86\xa9 %d</span></a>    ", grey, f->replies);
+    /* Each action is two links: the symbol does it, the number shows who
+     * (or the conversation). Every link has a single style inside: GTK2
+     * mixes up the links of a label when one link has several (a bigger
+     * symbol and a normal number), and a click could land on another one. */
+    g_string_append_printf(m, "<a href=\"" URI_REPLY "\"><span foreground=\"%s\">\xe2\x86\xa9</span></a> "
+                           "<a href=\"" URI_THREAD "\"><span foreground=\"%s\">%d</span></a>    ",
+                           grey, grey, f->replies);
     if (can_boost(f))
-        g_string_append_printf(m, "<a href=\"" URI_BOOST "\"><span foreground=\"%s\">"
-                               "\xe2\x86\xbb %d</span></a>    ",
+        g_string_append_printf(m, "<a href=\"" URI_BOOST "\"><span foreground=\"%s\">\xe2\x86\xbb</span></a> "
+                               "<a href=\"" URI_BOOSTS "\"><span foreground=\"%s\">%d</span></a>    ",
+                               f->reblogged ? COLOR_BOOST : grey,
                                f->reblogged ? COLOR_BOOST : grey, f->reblogs);
     else   /* followers-only and direct posts cannot be boosted */
         g_string_append_printf(m, "<span foreground=\"%s\">\xf0\x9f\x94\x92 %d</span>    ",
@@ -316,14 +340,15 @@ static void set_footer(GtkWidget *w)
     /* quote: a separate action, as Mastodon 4.5 offers it under the boost */
     if (f->quote_policy) {
         if (can_quote(f))
-            g_string_append_printf(m, "<a href=\"" URI_QUOTE "\"><span foreground=\"%s\">"
-                                   "<big>\xe2\x9d\x9d</big> %d</span></a>    ", grey, f->quotes);
+            g_string_append_printf(m, "<a href=\"" URI_QUOTE "\"><span foreground=\"%s\"><big>\xe2\x9d\x9d</big></span></a> "
+                                   "<span foreground=\"%s\">%d</span>    ", grey, grey, f->quotes);
         else   /* the author does not allow it: shown, not clickable */
             g_string_append_printf(m, "<span foreground=\"%s\" strikethrough=\"true\">"
                                    "<big>\xe2\x9d\x9d</big> %d</span>    ", grey, f->quotes);
     }
-    g_string_append_printf(m, "<a href=\"" URI_FAV "\"><span foreground=\"%s\">"
-                           "\xe2\x98\x85 %d</span></a>",
+    g_string_append_printf(m, "<a href=\"" URI_FAV "\"><span foreground=\"%s\">\xe2\x98\x85</span></a> "
+                           "<a href=\"" URI_FAVS "\"><span foreground=\"%s\">%d</span></a>",
+                           f->favourited ? COLOR_FAV : grey,
                            f->favourited ? COLOR_FAV : grey, f->favs);
     if (f->url && *f->url) {
         char *link = g_markup_printf_escaped("    <a href=\"%s\">%s</a>", f->url, _("Open"));
@@ -501,9 +526,71 @@ static gboolean link_activated(GtkLabel *l, const char *uri, gpointer data)
         reply_to(f);
     else if (f && strcmp(uri, URI_QUOTE) == 0 && can_quote(f))
         quote(f);
-    else if (!g_str_has_prefix(uri, "elephant:"))
-        app_open_link(uri);
+    else if (f && strcmp(uri, URI_THREAD) == 0)
+        browse_thread(f->id);
+    else if (f && (strcmp(uri, URI_FAVS) == 0 || strcmp(uri, URI_BOOSTS) == 0)) {
+        gboolean favs = strcmp(uri, URI_FAVS) == 0;
+        char *path = g_strdup_printf("/api/v1/statuses/%s/%s", f->id,
+                                     favs ? "favourited_by" : "reblogged_by");
+        browse_people(favs ? _("Favorited by") : _("Boosted by"), path);
+        g_free(path);
+    } else
+        post_open_link(GTK_WIDGET(l), uri);
     return TRUE;
+}
+
+void post_connect_links(GtkWidget *label)
+{
+    g_signal_connect(label, "activate-link", G_CALLBACK(link_activated), NULL);
+}
+
+/* Does this look like a post or a profile on a fediverse server?
+ * Only those are looked up by our server: asking it to resolve any link
+ * would make it fetch news sites and the like. */
+static gboolean fediverse_link(const char *uri)
+{
+    static GRegex *re;
+    if (!re)
+        re = g_regex_new("^https?://[^/]+/("
+                         "@[^/]+(/[0-9]+)?/?"                 /* Mastodon, GoToSocial */
+                         "|users/[^/]+(/statuses/[0-9A-Za-z]+)?/?" /* ActivityPub ids */
+                         "|notice/[0-9A-Za-z]+"               /* Pleroma, Akkoma */
+                         "|objects/[-0-9a-f]+"                /* Pleroma objects */
+                         "|notes/[0-9a-z]+"                   /* Misskey */
+                         "|p/[^/]+/[0-9]+"                    /* Pixelfed */
+                         ")([?#].*)?$", G_REGEX_OPTIMIZE, 0, NULL);
+    return re && g_regex_match(re, uri, 0, NULL);
+}
+
+void post_open_link(GtkWidget *from, const char *uri)
+{
+    GtkWidget *w;
+
+    if (g_str_has_prefix(uri, "elephant:")) {
+        if (strcmp(uri, URI_PROFILE) == 0)
+            for (w = from; w; w = gtk_widget_get_parent(w))
+                if (g_object_get_data(G_OBJECT(w), "account-id")) {
+                    browse_profile(g_object_get_data(G_OBJECT(w), "account-id"));
+                    break;
+                }
+        return;
+    }
+    /* a mention: the post knows the account's id on our server */
+    for (w = from; w; w = gtk_widget_get_parent(w)) {
+        GHashTable *map = g_object_get_data(G_OBJECT(w), "mention-map");
+        if (map) {
+            const char *id = g_hash_table_lookup(map, uri);
+            if (id) {
+                browse_profile(id);
+                return;
+            }
+            break;
+        }
+    }
+    if (fediverse_link(uri))
+        browse_url(uri);
+    else
+        app_open_link(uri);
 }
 
 /* "@author @other " for a reply, without me and without repeats. */
@@ -541,11 +628,41 @@ static char *reply_mentions(const Status *s)
 
 /* ------------------------------------------------------------- media */
 
-static void open_media(const Media *m)
+static gint by_index(gconstpointer a, gconstpointer b)
 {
-    if (strcmp(m->type, "image") == 0)
-        viewer_show(m->url, m->description);
-    else if (strcmp(m->type, "video") == 0 || strcmp(m->type, "gifv") == 0 ||
+    return GPOINTER_TO_INT(g_object_get_data(G_OBJECT(a), "media-index")) -
+           GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "media-index"));
+}
+
+/* A picture opens with the other pictures of the post, in one window
+ * with arrows. w: the clicked thumbnail or button. */
+static void open_media(GtkWidget *w, const Media *m)
+{
+    if (strcmp(m->type, "image") == 0) {
+        GtkWidget *parent = gtk_widget_get_parent(w);
+        GList *kids = parent ? gtk_container_get_children(GTK_CONTAINER(parent)) : NULL, *l;
+        GPtrArray *urls = g_ptr_array_new(), *alts = g_ptr_array_new();
+        int start = 0;
+
+        kids = g_list_sort(kids, by_index);
+        for (l = kids; l; l = l->next) {
+            const Media *o = g_object_get_data(G_OBJECT(l->data), "media");
+            if (!o || strcmp(o->type, "image") != 0 || !o->url)
+                continue;
+            if (o == m)
+                start = (int)urls->len;
+            g_ptr_array_add(urls, o->url);
+            g_ptr_array_add(alts, o->description);
+        }
+        g_list_free(kids);
+        if (urls->len)
+            viewer_show_gallery((const char *const *)urls->pdata,
+                                (const char *const *)alts->pdata, (int)urls->len, start);
+        else
+            viewer_show(m->url, m->description);
+        g_ptr_array_free(urls, TRUE);
+        g_ptr_array_free(alts, TRUE);
+    } else if (strcmp(m->type, "video") == 0 || strcmp(m->type, "gifv") == 0 ||
              strcmp(m->type, "audio") == 0)
         app_play_media(m->url);
     else
@@ -554,17 +671,15 @@ static void open_media(const Media *m)
 
 static gboolean media_clicked(GtkWidget *w, GdkEventButton *ev, gpointer data)
 {
-    (void)w;
     if (ev->button != 1)
         return FALSE;
-    open_media(data);
+    open_media(w, data);
     return TRUE;
 }
 
 static void media_button_clicked(GtkButton *b, gpointer data)
 {
-    (void)b;
-    open_media(data);
+    open_media(GTK_WIDGET(b), data);
 }
 
 static Media *media_copy(const Media *m)
@@ -637,6 +752,7 @@ static GtkWidget *media_buttons(const Status *s)
         gtk_widget_set_tooltip_text(b, m->description && *m->description
                                        ? m->description : _("No description"));
         g_object_set_data_full(G_OBJECT(b), "media", m, media_free);
+        g_object_set_data(G_OBJECT(b), "media-index", GINT_TO_POINTER(i));
         g_signal_connect(b, "clicked", G_CALLBACK(media_button_clicked), m);
         gtk_box_pack_start(GTK_BOX(box), b, FALSE, FALSE, 0);
     }
@@ -685,6 +801,7 @@ static GtkWidget *media_box(const Status *s, int text_width, GtkWidget **reveal)
 
         g_object_set_data(G_OBJECT(ev), "thumb", img);
         g_object_set_data_full(G_OBJECT(ev), "media", m, media_free);
+        g_object_set_data(G_OBJECT(ev), "media-index", GINT_TO_POINTER(i));
         g_signal_connect(ev, "button-press-event", G_CALLBACK(media_clicked), m);
         gtk_table_attach(GTK_TABLE(box), ev, i % 2, i % 2 + 1, i / 2, i / 2 + 1,
                          GTK_FILL, GTK_FILL, 2, 2);
@@ -887,6 +1004,36 @@ static const char *best_name(const Status *s)
                                                : (s->acct ? s->acct : "");
 }
 
+/* The avatar and the name open the author's profile inside Elephant. */
+static gboolean profile_pressed(GtkWidget *w, GdkEventButton *ev, gpointer data)
+{
+    (void)w;
+    if (ev->type != GDK_BUTTON_PRESS || ev->button != 1)
+        return FALSE;
+    browse_profile(data);
+    return TRUE;
+}
+
+static void free_data(gpointer data, GClosure *c)
+{
+    (void)c;
+    g_free(data);
+}
+
+static GtkWidget *clickable(GtkWidget *child, const char *account_id)
+{
+    GtkWidget *eb;
+    if (!account_id)
+        return child;
+    eb = gtk_event_box_new();
+    gtk_event_box_set_visible_window(GTK_EVENT_BOX(eb), FALSE);
+    gtk_container_add(GTK_CONTAINER(eb), child);
+    gtk_widget_set_tooltip_text(eb, _("Open the profile"));
+    g_signal_connect_data(eb, "button-press-event", G_CALLBACK(profile_pressed),
+                          g_strdup(account_id), free_data, 0);
+    return eb;
+}
+
 /* A notification without a post (follow, sign-up...): avatar and name. */
 static GtkWidget *account_row(GtkWidget *post, const Status *st, int text_width)
 {
@@ -896,15 +1043,15 @@ static GtkWidget *account_row(GtkWidget *post, const Status *st, int text_width)
     char *markup, *when, *full;
 
     gtk_widget_set_size_request(avatar, POST_AVATAR_SIZE, POST_AVATAR_SIZE);
-    gtk_box_pack_start(GTK_BOX(hbox), avatar, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(hbox), clickable(avatar, st->account_id), FALSE, FALSE, 0);
     load_avatar(avatar, st->avatar);
     when = relative_time(st->created_at, &full);
-    if (st->url && *st->url)
+    if (st->account_id)
         markup = g_markup_printf_escaped(
             "<b>%s</b>\n<span foreground=\"%s\">@%s \xc2\xb7 %s</span>  "
-            "<small><a href=\"%s\">%s</a></small>",
+            "<small><a href=\"" URI_PROFILE "\">%s</a></small>",
             best_name(st), theme_secondary(), st->acct ? st->acct : "", when,
-            st->url, _("Profile"));
+            _("Profile"));
     else
         markup = g_markup_printf_escaped(
             "<b>%s</b>\n<span foreground=\"%s\">@%s \xc2\xb7 %s</span>",
@@ -926,6 +1073,24 @@ GtkWidget *post_new(const Status *st, int text_width)
     char *markup, *when, *full, *top = NULL;
 
     g_object_set_data_full(G_OBJECT(post), "post-id", g_strdup(st->id), g_free);
+    /* for links: who wrote it, and the ids of the accounts it mentions */
+    if (s->account_id || st->account_id)
+        g_object_set_data_full(G_OBJECT(post), "account-id",
+                               g_strdup(st->notif_type && !st->reblog ? st->account_id
+                                                                     : s->account_id),
+                               g_free);
+    if (s->mention_urls && s->mention_urls->len) {
+        GHashTable *map = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+        guint i;
+        for (i = 0; i < s->mention_urls->len; i++) {
+            const char *u = g_ptr_array_index(s->mention_urls, i);
+            const char *id = g_ptr_array_index(s->mention_ids, i);
+            if (u && id)
+                g_hash_table_insert(map, g_strdup(u), g_strdup(id));
+        }
+        g_object_set_data_full(G_OBJECT(post), "mention-map", map,
+                               (GDestroyNotify)g_hash_table_destroy);
+    }
 
     /* "↻ X boosted" or what a notification is about */
     if (st->notif_type) {
@@ -954,7 +1119,7 @@ GtkWidget *post_new(const Status *st, int text_width)
     avatar = gtk_image_new();
     gtk_widget_set_size_request(avatar, POST_AVATAR_SIZE, POST_AVATAR_SIZE);
     aalign = gtk_alignment_new(0.5, 0, 0, 0);
-    gtk_container_add(GTK_CONTAINER(aalign), avatar);
+    gtk_container_add(GTK_CONTAINER(aalign), clickable(avatar, s->account_id));
     gtk_box_pack_start(GTK_BOX(hbox), aalign, FALSE, FALSE, 0);
     load_avatar(avatar, s->avatar);
 
@@ -969,7 +1134,7 @@ GtkWidget *post_new(const Status *st, int text_width)
     w = wrapped_label(post, markup, text_width);
     if (full)
         gtk_widget_set_tooltip_text(w, full);
-    gtk_box_pack_start(GTK_BOX(col), w, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(col), clickable(w, s->account_id), FALSE, FALSE, 0);
     g_free(markup);
     g_free(when);
     g_free(full);

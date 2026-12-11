@@ -5,6 +5,14 @@
  * min_id (the batch right after the newest one we have), older ones with
  * max_id. Trending posts have no ids to page with: they use offset and a
  * refresh reloads them. At most config.max_posts stay in memory per column.
+ *
+ * Updates: when the server allows it, a column listens to Mastodon's
+ * streaming API and new posts arrive by themselves. Otherwise (or while
+ * the stream is down) it refreshes every focus_seconds while the window is
+ * in front, every idle_minutes in the background, and at once when the
+ * window comes back to the front. New posts that arrive while the user is
+ * reading further down wait behind a "N new posts" button, so nothing
+ * moves under the reader.
  */
 #include "common.h"
 #include "timeline.h"
@@ -22,6 +30,8 @@
 #define TRENDS_PAGE     20
 #define MAX_CATCHUP     5     /* extra pages fetched in a row on refresh */
 #define COLUMN_MIN_W    300
+#define TICK_SECONDS    5     /* how often the refresh clock is checked */
+#define LIVE_BATCH      40    /* most posts shown from one burst of the stream */
 
 struct _Timeline {
     char *title, *path;
@@ -34,10 +44,22 @@ struct _Timeline {
     int text_width;
     gboolean busy;
     guint generation;         /* answers from an older account are ignored */
-    guint timer;
     int catchup;
     GHashTable *ids;          /* ids of the posts on screen, to skip repeats */
+    gint64 last_refresh;      /* monotonic time of the last refresh, in us */
+    /* live updates */
+    char *stream_path;        /* e.g. /api/v1/streaming/public, or NULL */
+    NetStream *stream;
+    gboolean live;            /* the stream is connected */
+    GPtrArray *incoming;      /* Status*: posts from the stream not shown yet */
+    guint incoming_id;        /* timeout that shows them */
+    /* new posts waiting while the user reads further down */
+    GPtrArray *pending;       /* GtkWidget*, newest first */
+    GtkWidget *new_btn, *title_lbl;
 };
+
+static GList *all_timelines;
+static gboolean app_focused = TRUE;
 
 typedef struct {
     Timeline *t;
@@ -91,12 +113,59 @@ static void trim(Timeline *t, gboolean from_top)
     }
 }
 
+static void update_new_button(Timeline *t)
+{
+    if (t->pending->len) {
+        char *l = g_strdup_printf(ngettext("\xe2\x86\x91 %u new post", "\xe2\x86\x91 %u new posts",
+                                           t->pending->len), t->pending->len);
+        gtk_button_set_label(GTK_BUTTON(t->new_btn), l);
+        g_free(l);
+        gtk_widget_show(t->new_btn);
+    } else {
+        gtk_widget_hide(t->new_btn);
+    }
+}
+
+static void drop_pending(Timeline *t)
+{
+    guint i;
+    for (i = 0; i < t->pending->len; i++) {
+        GtkWidget *w = g_ptr_array_index(t->pending, i);
+        g_hash_table_remove(t->ids, post_get_id(w));
+        t->count--;
+        gtk_widget_destroy(w);
+        g_object_unref(w);
+    }
+    g_ptr_array_set_size(t->pending, 0);
+    update_new_button(t);
+}
+
+/* Shows the waiting posts at the top. */
+static void flush_pending(Timeline *t)
+{
+    guint i;
+
+    if (!t->pending->len)
+        return;
+    for (i = 0; i < t->pending->len; i++) {
+        GtkWidget *w = g_ptr_array_index(t->pending, i);
+        gtk_box_pack_start(GTK_BOX(t->box), w, FALSE, FALSE, 0);
+        gtk_box_reorder_child(GTK_BOX(t->box), w, (int)i);
+        g_object_unref(w);
+    }
+    g_ptr_array_set_size(t->pending, 0);
+    update_new_button(t);
+    trim(t, FALSE);
+}
+
 static void clear(Timeline *t)
 {
     GList *l = gtk_container_get_children(GTK_CONTAINER(t->box)), *e;
     for (e = l; e; e = e->next)
         gtk_widget_destroy(GTK_WIDGET(e->data));
     g_list_free(l);
+    drop_pending(t);
+    g_ptr_array_set_size(t->incoming, 0);
     g_hash_table_remove_all(t->ids);
     t->count = 0;
     set_id(&t->newest_id, NULL);
@@ -134,6 +203,20 @@ static void append_posts(Timeline *t, GPtrArray *arr)
 /* -------------------------------------------------------------- loading */
 
 static void start_request(Timeline *t, gboolean older);
+static gboolean at_top(Timeline *t);
+
+/* Mastodon ids grow with time: a longer id is newer. */
+static gboolean newer_id(const char *a, const char *b)
+{
+    size_t la, lb;
+    if (!a)
+        return FALSE;
+    if (!b)
+        return TRUE;
+    la = strlen(a);
+    lb = strlen(b);
+    return la != lb ? la > lb : strcmp(a, b) > 0;
+}
 
 static void loaded(NetResp *r, gpointer data)
 {
@@ -145,6 +228,7 @@ static void loaded(NetResp *r, gpointer data)
     char *err = NULL;
     guint i;
     int pos = 0, before;
+    gboolean waiting;
 
     if (rq->generation != t->generation) {
         g_free(rq);
@@ -197,18 +281,27 @@ static void loaded(NetResp *r, gpointer data)
             gtk_widget_set_sensitive(t->more_btn, FALSE);
         }
     } else {
-        /* The batch comes newest first: insert it in order at the top. */
+        /* The batch comes newest first: insert it in order at the top, or
+         * keep it waiting if the user is reading further down. */
+        waiting = !at_top(t) || t->pending->len > 0;
         before = t->count;
         for (i = 0; i < arr->len; i++) {
             GtkWidget *w = new_post(t, g_ptr_array_index(arr, i));
             if (!w)
                 continue;
+            if (waiting) {
+                g_ptr_array_insert(t->pending, pos++, g_object_ref_sink(w));
+                continue;
+            }
             gtk_box_pack_start(GTK_BOX(t->box), w, FALSE, FALSE, 0);
             gtk_box_reorder_child(GTK_BOX(t->box), w, pos++);
         }
+        if (waiting)
+            update_new_button(t);
         if (arr->len) {
             Status *first = g_ptr_array_index(arr, 0);
-            set_id(&t->newest_id, first->id);
+            if (newer_id(first->id, t->newest_id))
+                set_id(&t->newest_id, first->id);
             if (!t->oldest_id) {
                 Status *last = g_ptr_array_index(arr, arr->len - 1);
                 set_id(&t->oldest_id, last->id);
@@ -227,7 +320,8 @@ static void loaded(NetResp *r, gpointer data)
             start_request(t, FALSE);
             return;
         }
-        trim(t, FALSE);
+        if (!t->pending->len)
+            trim(t, FALSE);
         if (arr->len == 0 && t->catchup == 0)
             app_status(_("%s: nothing new"), t->title);
         else
@@ -272,6 +366,7 @@ void timeline_refresh(Timeline *t)
 {
     if (!t->acc || t->busy)
         return;
+    t->last_refresh = g_get_monotonic_time();
     t->catchup = 0;
     start_request(t, FALSE);
 }
@@ -291,14 +386,268 @@ static gboolean at_top(Timeline *t)
     return gtk_adjustment_get_value(adj) <= gtk_adjustment_get_lower(adj) + 1;
 }
 
-static gboolean auto_refresh(gpointer data)
+/* ------------------------------------------------------------ updating */
+
+/* Checked every few seconds: is it time to refresh this column? */
+static gboolean tick(gpointer data)
+{
+    GList *l;
+    gint64 now = g_get_monotonic_time();
+
+    (void)data;
+    for (l = all_timelines; l; l = l->next) {
+        Timeline *t = l->data;
+        gint64 due;
+        if (!t->acc || t->kind == TIMELINE_TRENDS || t->live || t->busy)
+            continue;
+        due = app_focused ? (gint64)config.focus_seconds : (gint64)config.idle_minutes * 60;
+        if (due > 0 && now - t->last_refresh >= due * G_USEC_PER_SEC)
+            timeline_refresh(t);
+    }
+    return TRUE;
+}
+
+void timeline_set_app_focus(gboolean focused)
+{
+    GList *l;
+    gint64 now = g_get_monotonic_time();
+
+    if (focused && !app_focused) {
+        /* back in front: bring every column up to date at once */
+        for (l = all_timelines; l; l = l->next) {
+            Timeline *t = l->data;
+            if (t->acc && t->kind != TIMELINE_TRENDS && !t->live &&
+                now - t->last_refresh > 10 * G_USEC_PER_SEC)
+                timeline_refresh(t);
+        }
+    }
+    app_focused = focused;
+}
+
+static void set_title(Timeline *t)
+{
+    char *m = t->live
+        ? g_markup_printf_escaped("<b>%s</b> <span foreground=\"#3fb950\">\xe2\x97\x8f</span>", t->title)
+        : g_markup_printf_escaped("<b>%s</b>", t->title);
+    gtk_label_set_markup(GTK_LABEL(t->title_lbl), m);
+    gtk_widget_set_tooltip_text(t->title_lbl, t->live ? _("Live: new posts arrive by themselves")
+                                                      : NULL);
+    g_free(m);
+}
+
+/* Shows the posts that came from the stream, at most once a second, so a
+ * busy federated timeline does not keep the machine drawing. */
+static gboolean show_incoming(gpointer data)
 {
     Timeline *t = data;
-    /* Only when the user is at the top: new posts would push down what
-     * they are reading. */
-    if (at_top(t))
-        timeline_refresh(t);
-    return TRUE;
+    gboolean waiting = !at_top(t) || t->pending->len > 0;
+    guint first, i;
+    int added = 0;
+
+    t->incoming_id = 0;
+    /* incoming is oldest first; from a burst, only the newest are shown */
+    first = t->incoming->len > LIVE_BATCH ? t->incoming->len - LIVE_BATCH : 0;
+    for (i = first; i < t->incoming->len; i++) {
+        Status *s = g_ptr_array_index(t->incoming, i);
+        GtkWidget *w = new_post(t, s);
+        if (!w)
+            continue;
+        if (newer_id(s->id, t->newest_id))
+            set_id(&t->newest_id, s->id);
+        if (!t->oldest_id)
+            set_id(&t->oldest_id, s->id);
+        if (waiting) {
+            g_ptr_array_insert(t->pending, 0, g_object_ref_sink(w));
+        } else {
+            gtk_box_pack_start(GTK_BOX(t->box), w, FALSE, FALSE, 0);
+            gtk_box_reorder_child(GTK_BOX(t->box), w, 0);
+        }
+        added++;
+    }
+    g_ptr_array_set_size(t->incoming, 0);
+    if (waiting) {
+        /* keep the waiting list within the column's limit */
+        while (t->pending->len > (guint)config.max_posts) {
+            GtkWidget *w = g_ptr_array_index(t->pending, t->pending->len - 1);
+            g_hash_table_remove(t->ids, post_get_id(w));
+            t->count--;
+            gtk_widget_destroy(w);
+            g_object_unref(w);
+            g_ptr_array_remove_index(t->pending, t->pending->len - 1);
+        }
+        update_new_button(t);
+    } else if (added) {
+        trim(t, FALSE);
+    }
+    if (t->count > 0)
+        gtk_widget_show(t->more_btn);
+    return FALSE;
+}
+
+static GtkWidget *find_post(Timeline *t, const char *id, guint *pending_index)
+{
+    GList *l = gtk_container_get_children(GTK_CONTAINER(t->box)), *e;
+    GtkWidget *found = NULL;
+    guint i;
+
+    for (e = l; e && !found; e = e->next)
+        if (g_strcmp0(post_get_id(e->data), id) == 0)
+            found = e->data;
+    g_list_free(l);
+    for (i = 0; !found && i < t->pending->len; i++)
+        if (g_strcmp0(post_get_id(g_ptr_array_index(t->pending, i)), id) == 0) {
+            found = g_ptr_array_index(t->pending, i);
+            if (pending_index)
+                *pending_index = i;
+        }
+    return found;
+}
+
+static void stream_event(const char *event, const char *data, gpointer ud)
+{
+    Timeline *t = ud;
+    gboolean notif = t->kind == TIMELINE_NOTIFICATIONS;
+
+    if ((!notif && strcmp(event, "update") == 0) ||
+        (notif && strcmp(event, "notification") == 0)) {
+        char *json = g_strconcat("[", data, "]", NULL);
+        GPtrArray *arr = notif ? api_parse_notifications(json, NULL)
+                               : api_parse_statuses(json, NULL);
+        guint i;
+        g_free(json);
+        for (i = 0; arr && i < arr->len; i++) {
+            g_ptr_array_add(t->incoming, g_ptr_array_index(arr, i));
+            arr->pdata[i] = NULL;     /* now owned by incoming */
+        }
+        if (arr)
+            g_ptr_array_unref(arr);
+        if (!t->incoming_id)
+            t->incoming_id = g_timeout_add(1000, show_incoming, t);
+    } else if (strcmp(event, "delete") == 0 && !notif) {
+        guint pi = G_MAXUINT;
+        GtkWidget *w = find_post(t, data, &pi);
+        if (w) {
+            g_hash_table_remove(t->ids, data);
+            t->count--;
+            if (pi != G_MAXUINT) {
+                g_ptr_array_remove_index(t->pending, pi);
+                gtk_widget_destroy(w);
+                g_object_unref(w);
+                update_new_button(t);
+            } else {
+                gtk_widget_destroy(w);
+            }
+        }
+    } else if (strcmp(event, "status.update") == 0 && !notif) {
+        /* an edited post: redraw it in its place */
+        Status *s = api_parse_status(data);
+        GtkWidget *w = s ? find_post(t, s->id, NULL) : NULL;
+        if (w && gtk_widget_get_parent(w) == t->box) {
+            GtkWidget *nw = post_new(s, t->text_width);
+            GValue pos = G_VALUE_INIT;
+            g_value_init(&pos, G_TYPE_INT);
+            gtk_container_child_get_property(GTK_CONTAINER(t->box), w, "position", &pos);
+            gtk_widget_destroy(w);
+            gtk_box_pack_start(GTK_BOX(t->box), nw, FALSE, FALSE, 0);
+            gtk_box_reorder_child(GTK_BOX(t->box), nw, g_value_get_int(&pos));
+        }
+        if (s)
+            status_free(s);
+    }
+}
+
+static void stream_state(gboolean connected, gpointer ud)
+{
+    Timeline *t = ud;
+    t->live = connected;
+    set_title(t);
+    if (connected)
+        timeline_refresh(t);   /* fill the gap while it was down */
+}
+
+static void open_stream(Timeline *t)
+{
+    char *url;
+    if (t->stream || !t->acc || !t->acc->streaming)
+        return;
+    url = g_strconcat(t->acc->streaming, t->stream_path, NULL);
+    t->stream = net_stream_open(url, t->acc->token, stream_event, stream_state, t);
+    g_free(url);
+}
+
+static void close_stream(Timeline *t)
+{
+    net_stream_close(t->stream);
+    t->stream = NULL;
+    t->live = FALSE;
+    if (t->incoming_id) {
+        g_source_remove(t->incoming_id);
+        t->incoming_id = 0;
+    }
+    g_ptr_array_set_size(t->incoming, 0);
+    set_title(t);
+}
+
+/* The answer of /api/v2/instance: where the streaming API lives. */
+static void instance_loaded(NetResp *r, gpointer data)
+{
+    char *acct = data;
+    char *url = r->error ? NULL : api_streaming_url(r->body);
+    Account *a = NULL;
+    GList *l;
+
+    for (l = all_timelines; l && !a; l = l->next) {
+        Timeline *t = l->data;
+        if (t->acc && g_strcmp0(t->acc->acct, acct) == 0)
+            a = t->acc;
+    }
+    if (a && a->streaming_state == 1) {
+        a->streaming = url ? url : g_strdup(a->instance);
+        a->streaming_state = 2;
+        url = NULL;
+        for (l = all_timelines; l; l = l->next) {
+            Timeline *t = l->data;
+            if (t->acc == a && t->stream_path && config.live)
+                open_stream(t);
+        }
+    }
+    g_free(url);
+    g_free(acct);
+}
+
+static void want_stream(Timeline *t)
+{
+    Account *a = t->acc;
+    char *url;
+
+    if (!config.live || !t->stream_path || !a || t->stream)
+        return;
+    if (a->streaming_state == 2) {
+        open_stream(t);
+        return;
+    }
+    if (a->streaming_state == 1)
+        return;
+    a->streaming_state = 1;
+    url = g_strconcat(a->instance, "/api/v2/instance", NULL);
+    net_request("GET", url, a->token, NULL, instance_loaded, g_strdup(a->acct));
+    g_free(url);
+}
+
+static void scrolled(GtkAdjustment *adj, gpointer data)
+{
+    Timeline *t = data;
+    /* back at the top: the waiting posts come in by themselves */
+    if (t->pending->len && gtk_adjustment_get_value(adj) <= gtk_adjustment_get_lower(adj) + 1)
+        flush_pending(t);
+}
+
+static void new_clicked(GtkButton *b, gpointer data)
+{
+    Timeline *t = data;
+    (void)b;
+    flush_pending(t);
+    timeline_scroll_top(t);
 }
 
 /* --------------------------------------------------------------- layout */
@@ -356,21 +705,21 @@ Timeline *timeline_new(const char *title, const char *path, TimelineKind kind)
 {
     Timeline *t = g_new0(Timeline, 1);
     GtkWidget *vbox, *header, *label, *align, *frame, *col;
-    char *m;
 
     t->title = g_strdup(title);
     t->path = g_strdup(path);
     t->kind = kind;
     t->ids = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    t->incoming = g_ptr_array_new_with_free_func((GDestroyNotify)status_free);
+    t->pending = g_ptr_array_new();
     t->text_width = COLUMN_MIN_W - 60;   /* corrected on the first allocation */
 
     /* Header: title and buttons */
     header = gtk_hbox_new(FALSE, 2);
     gtk_container_set_border_width(GTK_CONTAINER(header), 2);
     label = gtk_label_new(NULL);
-    m = g_markup_printf_escaped("<b>%s</b>", title);
-    gtk_label_set_markup(GTK_LABEL(label), m);
-    g_free(m);
+    t->title_lbl = label;
+    set_title(t);
     gtk_misc_set_alignment(GTK_MISC(label), 0, 0.5);
     gtk_misc_set_padding(GTK_MISC(label), 4, 0);
     gtk_box_pack_start(GTK_BOX(header), label, TRUE, TRUE, 0);
@@ -405,13 +754,30 @@ Timeline *timeline_new(const char *title, const char *path, TimelineKind kind)
     col = gtk_vbox_new(FALSE, 0);
     gtk_box_pack_start(GTK_BOX(col), header, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(col), gtk_hseparator_new(), FALSE, FALSE, 0);
+    t->new_btn = gtk_button_new_with_label("");
+    gtk_button_set_focus_on_click(GTK_BUTTON(t->new_btn), FALSE);
+    gtk_widget_set_tooltip_text(t->new_btn, _("Show the new posts and go to the top"));
+    g_signal_connect(t->new_btn, "clicked", G_CALLBACK(new_clicked), t);
+    gtk_widget_set_no_show_all(t->new_btn, TRUE);
+    gtk_box_pack_start(GTK_BOX(col), t->new_btn, FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(col), t->scroll, TRUE, TRUE, 0);
+    g_signal_connect(gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(t->scroll)),
+                     "value-changed", G_CALLBACK(scrolled), t);
     frame = gtk_frame_new(NULL);
     gtk_frame_set_shadow_type(GTK_FRAME(frame), GTK_SHADOW_IN);
     gtk_container_add(GTK_CONTAINER(frame), col);
     gtk_widget_set_size_request(frame, COLUMN_MIN_W, -1);
     t->column = frame;
+    if (!all_timelines)
+        g_timeout_add_seconds(TICK_SECONDS, tick, NULL);
+    all_timelines = g_list_append(all_timelines, t);
     return t;
+}
+
+void timeline_set_stream(Timeline *t, const char *stream_path)
+{
+    g_free(t->stream_path);
+    t->stream_path = g_strdup(stream_path);
 }
 
 GtkWidget *timeline_widget(Timeline *t)
@@ -424,24 +790,15 @@ void timeline_set_account(Timeline *t, Account *a)
     t->generation++;
     t->busy = FALSE;
     t->catchup = 0;
+    close_stream(t);
     t->acc = a;
     clear(t);
     gtk_widget_hide(t->more_btn);
     reset_more_button(t);
-    if (t->timer) {
-        g_source_remove(t->timer);
-        t->timer = 0;
-    }
     if (a) {
         timeline_refresh(t);
-        {
-        /* Notifications have their own interval. Trends change slowly and
-         * reloading them resets the column, so they are refreshed by hand. */
-        int minutes = t->kind == TIMELINE_NOTIFICATIONS ? config.notif_minutes
-                    : t->kind == TIMELINE_TRENDS ? 0 : config.refresh_minutes;
-        if (minutes > 0)
-            t->timer = g_timeout_add_seconds((guint)minutes * 60, auto_refresh, t);
-        }
+        if (t->kind != TIMELINE_TRENDS)
+            want_stream(t);
     }
 }
 

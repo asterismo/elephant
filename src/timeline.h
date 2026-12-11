@@ -24,4 +24,12 @@ void timeline_refresh(Timeline *t);
 void timeline_load_more(Timeline *t);
 void timeline_scroll_top(Timeline *t);
 
+/* Path of the streaming API for live updates, e.g.
+ * "/api/v1/streaming/public"; NULL (the default) for none. */
+void timeline_set_stream(Timeline *t, const char *stream_path);
+
+/* The main window tells whether it is in front: refreshes are more
+ * frequent then, and coming back to the front refreshes at once. */
+void timeline_set_app_focus(gboolean focused);
+
 #endif

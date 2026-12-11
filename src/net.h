@@ -42,6 +42,18 @@ void net_image(const char *url, int max_w, int max_h,
 
 void net_resp_free(NetResp *r);
 
+/* A Server-Sent Events connection that stays open (Mastodon streaming).
+ * It reconnects by itself. Callbacks run on the main thread: on_event for
+ * each event (e.g. "update" with a JSON post), on_state when the
+ * connection is made or lost. After net_stream_close() no callback runs. */
+typedef struct _NetStream NetStream;
+typedef void (*NetStreamEvent)(const char *event, const char *data, gpointer ud);
+typedef void (*NetStreamState)(gboolean connected, gpointer ud);
+NetStream *net_stream_open(const char *url, const char *token,
+                           NetStreamEvent on_event, NetStreamState on_state,
+                           gpointer data);
+void net_stream_close(NetStream *s);
+
 /* Appends key=value (value URL-escaped) to a form body. */
 void net_form_add(GString *form, const char *key, const char *value);
 

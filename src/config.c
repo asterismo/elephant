@@ -19,10 +19,12 @@ static const char *DEFAULT_FILE =
     "browser=xdg-open\n"
     "# Command used to play videos, GIFs and audio\n"
     "media_player=mpv\n"
-    "# Minutes between automatic refreshes of the timelines (0 = never)\n"
-    "refresh_minutes=5\n"
-    "# Minutes between checks of the notifications (0 = never)\n"
-    "notif_minutes=2\n"
+    "# Live updates: new posts arrive by themselves when the server allows it\n"
+    "live=true\n"
+    "# Otherwise, seconds between refreshes while Elephant is in front (0 = never)\n"
+    "focus_seconds=30\n"
+    "# and minutes between refreshes while it is in the background (0 = never)\n"
+    "idle_minutes=5\n"
     "# Posts kept in memory in each column; older ones are dropped\n"
     "max_posts=100\n"
     "# Visible columns, any of: home, notifications, local, federated, explore\n"
@@ -95,8 +97,13 @@ void config_load(void)
 
     config.browser = get_str(kf, "browser", "xdg-open");
     config.media_player = get_str(kf, "media_player", "mpv");
-    config.refresh_minutes = get_int(kf, "refresh_minutes", 5, 0, 1440);
-    config.notif_minutes = get_int(kf, "notif_minutes", 2, 0, 1440);
+    config.live = get_bool(kf, "live", TRUE);
+    config.focus_seconds = get_int(kf, "focus_seconds", 30, 0, 3600);
+    if (config.focus_seconds > 0 && config.focus_seconds < 10)
+        config.focus_seconds = 10;
+    /* up to 0.1.6 there was refresh_minutes */
+    config.idle_minutes = get_int(kf, "idle_minutes",
+                                  get_int(kf, "refresh_minutes", 5, 0, 1440), 0, 1440);
     config.max_posts = get_int(kf, "max_posts", 100, 40, 2000);
     /* An empty value is valid: no column is shown. */
     cols = g_key_file_get_string(kf, "general", "columns", NULL);
@@ -126,8 +133,22 @@ void config_save(void)
     g_key_file_load_from_file(kf, path, G_KEY_FILE_KEEP_COMMENTS, NULL);
     g_key_file_set_string(kf, "general", "browser", config.browser);
     g_key_file_set_string(kf, "general", "media_player", config.media_player);
-    g_key_file_set_integer(kf, "general", "refresh_minutes", config.refresh_minutes);
-    g_key_file_set_integer(kf, "general", "notif_minutes", config.notif_minutes);
+    g_key_file_remove_key(kf, "general", "refresh_minutes", NULL);
+    g_key_file_remove_key(kf, "general", "notif_minutes", NULL);
+    if (!g_key_file_has_key(kf, "general", "live", NULL)) {
+        g_key_file_set_boolean(kf, "general", "live", config.live);
+        g_key_file_set_comment(kf, "general", "live",
+            " Live updates: new posts arrive by themselves when the server allows it", NULL);
+        g_key_file_set_integer(kf, "general", "focus_seconds", config.focus_seconds);
+        g_key_file_set_comment(kf, "general", "focus_seconds",
+            " Otherwise, seconds between refreshes while Elephant is in front (0 = never)", NULL);
+        g_key_file_set_integer(kf, "general", "idle_minutes", config.idle_minutes);
+        g_key_file_set_comment(kf, "general", "idle_minutes",
+            " and minutes between refreshes while it is in the background (0 = never)", NULL);
+    }
+    g_key_file_set_boolean(kf, "general", "live", config.live);
+    g_key_file_set_integer(kf, "general", "focus_seconds", config.focus_seconds);
+    g_key_file_set_integer(kf, "general", "idle_minutes", config.idle_minutes);
     g_key_file_set_integer(kf, "general", "max_posts", config.max_posts);
     joined = g_strjoinv(";", config.columns);
     g_key_file_set_string(kf, "general", "columns", joined);

@@ -71,6 +71,7 @@ static Status *parse_status(json_object *o)
     s->spoiler = dup_str(o, "spoiler_text");
     s->language = dup_str(o, "language");
     s->visibility = dup_str(o, "visibility");
+    s->in_reply_to_id = dup_str(o, "in_reply_to_id");
     s->sensitive = get_bool(o, "sensitive");
     s->has_poll = get_obj(o, "poll", json_type_object) != NULL;
     s->replies = get_int(o, "replies_count");
@@ -81,17 +82,25 @@ static Status *parse_status(json_object *o)
     s->quotes = get_int(o, "quotes_count");
     s->quote_policy = dup_str(get_obj(o, "quote_approval", json_type_object), "current_user");
     s->mentions = g_ptr_array_new_with_free_func(g_free);
+    s->mention_ids = g_ptr_array_new_with_free_func(g_free);
+    s->mention_urls = g_ptr_array_new_with_free_func(g_free);
     {
         json_object *ms = get_obj(o, "mentions", json_type_array);
         size_t i, n = ms ? json_object_array_length(ms) : 0;
         for (i = 0; i < n; i++) {
-            char *a = dup_str(json_object_array_get_idx(ms, i), "acct");
-            if (a)
-                g_ptr_array_add(s->mentions, a);
+            json_object *mo = json_object_array_get_idx(ms, i);
+            char *a = dup_str(mo, "acct");
+            if (!a)
+                continue;
+            g_ptr_array_add(s->mentions, a);
+            g_ptr_array_add(s->mention_ids, dup_str(mo, "id"));
+            g_ptr_array_add(s->mention_urls, dup_str(mo, "url"));
         }
     }
 
     acc = get_obj(o, "account", json_type_object);
+    s->account_id = dup_str(acc, "id");
+    s->account_url = dup_str(acc, "url");
     s->acct = dup_str(acc, "acct");
     s->display_name = dup_str(acc, "display_name");
     /* The static avatar avoids decoding animated GIFs on every post. */
@@ -140,6 +149,7 @@ void status_free(Status *s)
     g_free(s->spoiler);
     g_free(s->language);
     g_free(s->visibility);
+    g_free(s->in_reply_to_id);
     g_free(s->acct);
     g_free(s->display_name);
     g_free(s->avatar);
@@ -148,6 +158,12 @@ void status_free(Status *s)
         g_ptr_array_unref(s->media);
     if (s->mentions)
         g_ptr_array_unref(s->mentions);
+    if (s->mention_ids)
+        g_ptr_array_unref(s->mention_ids);
+    if (s->mention_urls)
+        g_ptr_array_unref(s->mention_urls);
+    g_free(s->account_id);
+    g_free(s->account_url);
     g_free(s->quote_policy);
     status_free(s->reblog);
     g_free(s);
@@ -224,6 +240,8 @@ GPtrArray *api_parse_notifications(const char *json, char **err)
         if (!s->avatar)
             s->avatar = dup_str(acc, "avatar");
         s->url = dup_str(acc, "url");
+        s->account_id = dup_str(acc, "id");
+        s->account_url = dup_str(acc, "url");
         s->media = g_ptr_array_new();
         st = get_obj(o, "status", json_type_object);
         if (st)
@@ -294,6 +312,184 @@ GPtrArray *api_parse_suggestions(const char *json, gboolean hashtags)
         }
     }
     json_object_put(root);
+    return out;
+}
+
+static ApiAccount *account_from(json_object *o)
+{
+    ApiAccount *a;
+    json_object *fl;
+    size_t i, n;
+
+    if (!o || !json_object_is_type(o, json_type_object))
+        return NULL;
+    a = g_new0(ApiAccount, 1);
+    a->id = dup_str(o, "id");
+    a->acct = dup_str(o, "acct");
+    a->display_name = dup_str(o, "display_name");
+    a->avatar = dup_str(o, "avatar_static");
+    if (!a->avatar)
+        a->avatar = dup_str(o, "avatar");
+    a->header = dup_str(o, "header_static");
+    a->url = dup_str(o, "url");
+    a->note = dup_str(o, "note");
+    a->created_at = dup_str(o, "created_at");
+    a->followers = get_int(o, "followers_count");
+    a->following = get_int(o, "following_count");
+    a->statuses = get_int(o, "statuses_count");
+    a->locked = get_bool(o, "locked");
+    a->bot = get_bool(o, "bot");
+    a->fields = g_ptr_array_new_with_free_func(g_free);
+    fl = get_obj(o, "fields", json_type_array);
+    n = fl ? json_object_array_length(fl) : 0;
+    for (i = 0; i < n; i++) {
+        json_object *f = json_object_array_get_idx(fl, i);
+        char *name = dup_str(f, "name"), *value = dup_str(f, "value");
+        if (name && value)
+            g_ptr_array_add(a->fields, g_strdup_printf("%s\t%s", name, value));
+        g_free(name);
+        g_free(value);
+    }
+    return a;
+}
+
+void api_account_free(ApiAccount *a)
+{
+    if (!a)
+        return;
+    g_free(a->id);
+    g_free(a->acct);
+    g_free(a->display_name);
+    g_free(a->avatar);
+    g_free(a->header);
+    g_free(a->url);
+    g_free(a->note);
+    g_free(a->created_at);
+    if (a->fields)
+        g_ptr_array_unref(a->fields);
+    g_free(a);
+}
+
+ApiAccount *api_parse_account(const char *json)
+{
+    json_object *root = json ? json_tokener_parse(json) : NULL;
+    ApiAccount *a = account_from(root);
+    if (root)
+        json_object_put(root);
+    return a;
+}
+
+GPtrArray *api_parse_accounts(const char *json)
+{
+    json_object *root = json ? json_tokener_parse(json) : NULL;
+    GPtrArray *out = g_ptr_array_new_with_free_func((GDestroyNotify)api_account_free);
+    size_t i, n;
+
+    if (root && json_object_is_type(root, json_type_array)) {
+        n = json_object_array_length(root);
+        for (i = 0; i < n; i++) {
+            ApiAccount *a = account_from(json_object_array_get_idx(root, i));
+            if (a)
+                g_ptr_array_add(out, a);
+        }
+    }
+    if (root)
+        json_object_put(root);
+    return out;
+}
+
+gboolean api_parse_relationship(const char *json, ApiRelationship *r)
+{
+    json_object *root = json ? json_tokener_parse(json) : NULL, *o = root;
+    gboolean ok = FALSE;
+
+    memset(r, 0, sizeof *r);
+    if (o && json_object_is_type(o, json_type_array))
+        o = json_object_array_length(o) ? json_object_array_get_idx(o, 0) : NULL;
+    if (o && json_object_is_type(o, json_type_object)) {
+        r->following = get_bool(o, "following");
+        r->requested = get_bool(o, "requested");
+        r->followed_by = get_bool(o, "followed_by");
+        ok = TRUE;
+    }
+    if (root)
+        json_object_put(root);
+    return ok;
+}
+
+gboolean api_parse_search_hit(const char *json, char **status_id, char **account_id)
+{
+    json_object *root = json ? json_tokener_parse(json) : NULL, *l;
+    gboolean ok = FALSE;
+
+    *status_id = *account_id = NULL;
+    if (!root)
+        return FALSE;
+    l = get_obj(root, "statuses", json_type_array);
+    if (l && json_object_array_length(l)) {
+        *status_id = dup_str(json_object_array_get_idx(l, 0), "id");
+        ok = *status_id != NULL;
+    }
+    l = get_obj(root, "accounts", json_type_array);
+    if (!ok && l && json_object_array_length(l)) {
+        *account_id = dup_str(json_object_array_get_idx(l, 0), "id");
+        ok = *account_id != NULL;
+    }
+    json_object_put(root);
+    return ok;
+}
+
+static GPtrArray *statuses_from(json_object *l)
+{
+    GPtrArray *arr = g_ptr_array_new_with_free_func((GDestroyNotify)status_free);
+    size_t i, n = l ? json_object_array_length(l) : 0;
+    for (i = 0; i < n; i++) {
+        json_object *o = json_object_array_get_idx(l, i);
+        if (json_object_is_type(o, json_type_object))
+            g_ptr_array_add(arr, parse_status(o));
+    }
+    return arr;
+}
+
+gboolean api_parse_context(const char *json, GPtrArray **ancestors, GPtrArray **descendants)
+{
+    json_object *root = json ? json_tokener_parse(json) : NULL;
+
+    if (!root || !json_object_is_type(root, json_type_object)) {
+        if (root)
+            json_object_put(root);
+        return FALSE;
+    }
+    *ancestors = statuses_from(get_obj(root, "ancestors", json_type_array));
+    *descendants = statuses_from(get_obj(root, "descendants", json_type_array));
+    json_object_put(root);
+    return TRUE;
+}
+
+char *api_streaming_url(const char *json)
+{
+    json_object *root = json_tokener_parse(json), *o;
+    char *url = NULL, *out = NULL;
+
+    if (!root)
+        return NULL;
+    o = get_obj(root, "configuration", json_type_object);
+    o = o ? get_obj(o, "urls", json_type_object) : NULL;
+    url = o ? dup_str(o, "streaming") : NULL;
+    if (!url) {                      /* v1: urls.streaming_api */
+        o = get_obj(root, "urls", json_type_object);
+        url = o ? dup_str(o, "streaming_api") : NULL;
+    }
+    json_object_put(root);
+    if (url && g_str_has_prefix(url, "wss://"))
+        out = g_strconcat("https://", url + 6, NULL);
+    else if (url && g_str_has_prefix(url, "ws://"))
+        out = g_strconcat("http://", url + 5, NULL);
+    else if (url && *url)
+        out = g_strdup(url);
+    g_free(url);
+    while (out && *out && out[strlen(out) - 1] == '/')
+        out[strlen(out) - 1] = '\0';
     return out;
 }
 

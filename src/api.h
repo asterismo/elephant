@@ -22,11 +22,14 @@ struct Status {
     char *spoiler;       /* content warning text */
     char *language;      /* ISO 639-1 code given by the author, may be NULL */
     char *visibility;    /* public, unlisted, private, direct */
+    char *in_reply_to_id;
     gboolean sensitive;
     gboolean has_poll;
     int replies, reblogs, favourites;
     gboolean favourited, reblogged;   /* by the logged-in account */
     GPtrArray *mentions;              /* acct of each mentioned account */
+    GPtrArray *mention_ids;           /* their account ids, same order */
+    GPtrArray *mention_urls;          /* their profile pages, same order */
     int quotes;                       /* quotes_count (Mastodon 4.5+) */
     char *quote_policy;               /* quote_approval.current_user: automatic,
                                          manual, denied, unknown; NULL if the
@@ -35,6 +38,8 @@ struct Status {
     char *acct;          /* author */
     char *display_name;
     char *avatar;
+    char *account_id;    /* author's id on our server */
+    char *account_url;   /* author's profile page */
 
     GPtrArray *media;    /* Media* */
     Status *reblog;      /* boosted post, the outer one is the boost */
@@ -55,6 +60,33 @@ Status *api_parse_status(const char *json);
 /* Parses a JSON array of notifications (GET /api/v1/notifications). */
 GPtrArray *api_parse_notifications(const char *json, char **err);
 
+/* An account (profile). */
+typedef struct {
+    char *id, *acct, *display_name, *avatar, *header, *url, *note;
+    char *created_at;
+    int followers, following, statuses;
+    gboolean locked, bot;
+    GPtrArray *fields;   /* "name\tvalue (HTML)" */
+} ApiAccount;
+
+ApiAccount *api_parse_account(const char *json);
+GPtrArray  *api_parse_accounts(const char *json);   /* ApiAccount*, never NULL */
+void        api_account_free(ApiAccount *a);
+
+/* GET /api/v1/accounts/relationships: does the logged-in account follow
+ * this one (or has asked to)? */
+typedef struct {
+    gboolean following, requested, followed_by;
+} ApiRelationship;
+gboolean api_parse_relationship(const char *json, ApiRelationship *r);
+
+/* GET /api/v2/search with resolve=true for one URL: the first post or
+ * account found. Returns TRUE and sets one of *status_id / *account_id. */
+gboolean api_parse_search_hit(const char *json, char **status_id, char **account_id);
+
+/* GET /api/v1/statuses/:id/context: ancestors and descendants. */
+gboolean api_parse_context(const char *json, GPtrArray **ancestors, GPtrArray **descendants);
+
 /* Limits of the server for new posts (GET /api/v2/instance). */
 typedef struct {
     int max_chars;          /* characters per post (500 on Mastodon) */
@@ -72,6 +104,10 @@ void api_parse_instance(const char *json, InstanceLimits *l);
 GPtrArray *api_parse_suggestions(const char *json, gboolean hashtags);
 
 /* Reads a string member of a JSON object body ({"key": "..."}). */
+/* configuration.urls.streaming of /api/v2/instance, as an https:// or
+ * http:// base URL; NULL if absent. */
+char *api_streaming_url(const char *instance_json);
+
 char *api_get_string(const char *json, const char *key);
 
 /* Human-readable error for a failed response; uses {"error": ...} when

@@ -69,7 +69,7 @@ gboolean prefs_show(GtkWindow *parent)
     static const char *const thumbs[] = { N_("Always"), N_("When I click"), N_("Never"), NULL };
     GtkWidget *d, *vbox, *t;
     GtkWidget *view_c, *theme_c, *thumbs_c, *cw_c, *sens_c;
-    GtkWidget *notif_s, *refresh_s, *max_s, *browser_e, *player_e;
+    GtkWidget *live_c, *notif_s, *refresh_s, *max_s, *browser_e, *player_e;
     gboolean saved = FALSE;
 
     d = gtk_dialog_new_with_buttons(_("Preferences"), parent,
@@ -100,14 +100,18 @@ gboolean prefs_show(GtkWindow *parent)
     gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(sens_c), config.show_sensitive);
     row(t, 2, NULL, sens_c);
 
-    t = section(vbox, _("Updates (minutes, 0 = never)"), 3);
-    notif_s = spin(config.notif_minutes, 1440);
-    row(t, 0, _("Check _notifications every:"), notif_s);
-    refresh_s = spin(config.refresh_minutes, 1440);
-    row(t, 1, _("Refresh _timelines every:"), refresh_s);
+    t = section(vbox, _("Updates"), 4);
+    live_c = gtk_check_button_new_with_mnemonic(
+        _("_Live: new posts arrive by themselves (when the server allows it)"));
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(live_c), config.live);
+    row(t, 0, NULL, live_c);
+    notif_s = spin(config.focus_seconds, 3600);
+    row(t, 1, _("Otherwise, with Elephant _in front, every (seconds):"), notif_s);
+    refresh_s = spin(config.idle_minutes, 1440);
+    row(t, 2, _("In the _background, every (minutes):"), refresh_s);
     max_s = gtk_spin_button_new_with_range(40, 2000, 10);
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(max_s), config.max_posts);
-    row(t, 2, _("Posts _kept in each column:"), max_s);
+    row(t, 3, _("Posts _kept in each column:"), max_s);
 
     t = section(vbox, _("Programs"), 2);
     browser_e = gtk_entry_new();
@@ -130,8 +134,11 @@ gboolean prefs_show(GtkWindow *parent)
         config.thumbnails = (ThumbMode)gtk_combo_box_get_active(GTK_COMBO_BOX(thumbs_c));
         config.expand_cw = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(cw_c));
         config.show_sensitive = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(sens_c));
-        config.notif_minutes = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(notif_s));
-        config.refresh_minutes = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(refresh_s));
+        config.live = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(live_c));
+        config.focus_seconds = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(notif_s));
+        if (config.focus_seconds > 0 && config.focus_seconds < 10)
+            config.focus_seconds = 10;
+        config.idle_minutes = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(refresh_s));
         config.max_posts = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(max_s));
         if (*b)
             config_set_str(&config.browser, b);

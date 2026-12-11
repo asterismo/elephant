@@ -25,18 +25,27 @@ Elephant no baja esa página: le pide al servidor solo los datos (en JSON) y
 los muestra con GTK2, igual que un cliente de correo muestra los mails. Así
 funcionan también Tusky en Android o Tokodon en KDE.
 
-## Qué hace (versión 0.1.6)
+## Qué hace (versión 0.2.0)
 
 **Columnas**
 - **Inicio**, **Notificaciones**, **Este servidor**, **Federada** y
   **Explorar** (publicaciones en tendencia), una al lado de la otra. Se
   eligen en el menú **View**; las que ocultás no usan memoria ni red.
+- **En vivo**: si el servidor lo permite (Mastodon lo permite), las
+  publicaciones nuevas llegan solas, sin refrescar, también en la
+  Federada. El título de la columna lleva un punto verde ● mientras está
+  en vivo.
+- Si no hay conexión en vivo, cada columna se actualiza cada **30
+  segundos** mientras Elephant está al frente, cada **5 minutos** cuando
+  está en segundo plano, y **enseguida al volver** a la ventana (las dos
+  cosas se cambian en Preferencias).
+- Si estás leyendo más abajo, lo nuevo no te mueve la columna: espera en
+  un botón **"↑ 3 new posts"** arriba. Al tocarlo (o al volver arriba de
+  todo) aparecen.
 - Cada columna tiene su botón de actualizar y de ir arriba; **F5**
   actualiza todas. No hay barra de herramientas: el menú y el botón
   **✏️ New post** comparten una sola fila, así las columnas tienen toda la
-  altura. Se actualizan solas (las notificaciones cada 2 minutos y
-  las líneas de tiempo cada 5, configurable) cuando estás arriba de todo,
-  así no se mueve lo que estás leyendo.
+  altura.
 - "Load older posts" al final de cada columna trae las anteriores.
 
 **Publicaciones**
@@ -45,7 +54,9 @@ funcionan también Tusky en Android o Tokodon en KDE.
   sensibles ocultos hasta hacer clic (las dos cosas se cambian en
   Preferencias).
 - Imágenes en miniatura (una sola o en grilla de 2×2) con su texto
-  alternativo al pasar el mouse. Clic para verla en el **visor propio**:
+  alternativo al pasar el mouse. Si la publicación tiene varias, se abren
+  todas en la **misma ventana**, con flechas a los costados (o ← →) para
+  pasar de una a otra y "2 / 4" abajo. Clic para verla en el **visor propio**:
   la ventana siempre entra en la pantalla, la descripción va en un panel
   al costado con su propio scroll, la **rueda del mouse hace zoom** donde
   está el puntero y **arrastrando** se recorre la imagen. Si la imagen
@@ -71,12 +82,30 @@ funcionan también Tusky en Android o Tokodon en KDE.
   pueden compartir. **Responder** abre la ventana de publicación con
   "Replying to…", las menciones ya puestas (sin la tuya), la misma
   visibilidad y el mismo CW.
+- Cada símbolo del pie hace la acción y **su número muestra quiénes**: el
+  número de ★ abre la lista de quienes dieron favorito, el de ↻ la de
+  quienes compartieron, y el de ↩ abre la conversación.
 - Notificaciones con su motivo: "★ Ana favorited your post", "+ Ana
   followed you", "@ Ana mentioned you", etc.
 - Ayuda visual: los **seguidores nuevos** (y pedidos de seguimiento) tienen
   el fondo levemente **verdoso**, y los **mensajes privados** levemente
   **rojizo**, en las notificaciones y en las columnas. El tono se mezcla
   con el color del tema, así que se ve bien en Sistema, Claro y Oscuro.
+
+**Navegar sin salir de Elephant** (una ventana con **← Back**)
+- **Perfiles**: clic en el avatar o el nombre de alguien, o en una
+  @mención, abre su perfil: bio, campos, cantidad de publicaciones,
+  seguidos y seguidores (que también se pueden ver), el botón **Follow /
+  Unfollow** y sus publicaciones, con "Load older posts".
+- **Conversaciones**: el número de respuestas abre el hilo completo, con
+  lo anterior arriba, la publicación marcada con una barra violeta y las
+  respuestas con sangría según a quién contestan.
+- **Enlaces a publicaciones o perfiles de otros servidores** (por ejemplo
+  el "RE:" de una cita): Elephant le pide a tu servidor que los busque y
+  los abre adentro; si no los encuentra, van al navegador. Los enlaces
+  comunes (noticias, páginas) van directo al navegador.
+- **Backspace** vuelve atrás y **Esc** cierra la ventana; "Open in
+  browser" abre la página en el navegador.
 
 **Varias cuentas**
 - A la derecha de ✏️ New post hay una pestaña por cuenta, con su avatar.
@@ -118,7 +147,8 @@ funcionan también Tusky en Android o Tokodon en KDE.
 **Preferencias** (Edit → Preferences, Ctrl+,)
 - Miniaturas: siempre, al hacer clic o nunca.
 - Abrir los CW y mostrar los medios sensibles sin clic.
-- Cada cuánto revisar las notificaciones y las líneas de tiempo.
+- En vivo sí o no, y cada cuánto actualizar si no hay conexión en vivo:
+  con Elephant al frente (segundos) y en segundo plano (minutos).
 - Cuántas publicaciones guardar por columna.
 - Navegador y reproductor de video.
 
@@ -132,8 +162,8 @@ funcionan también Tusky en Android o Tokodon en KDE.
 La interfaz está en inglés por ahora; las traducciones (empezando por el
 español) llegan en la 0.5.
 
-Todavía falta ver un hilo completo y los marcadores: llegan en la 0.2
-(ver la hoja de ruta).
+Todavía faltan la búsqueda, los marcadores y votar encuestas (ver la hoja
+de ruta).
 
 ## Dependencias
 
@@ -182,7 +212,7 @@ cd elephant
 ./install.sh --package
 ```
 
-Eso usa `slackbuild/build-all.sh`: arma `elephant-0.1.6.tar.gz` con el
+Eso usa `slackbuild/build-all.sh`: arma `elephant-0.2.0.tar.gz` con el
 código, corre `slackbuild/elephant.SlackBuild` y lo instala con
 `upgradepkg`. El paquete queda en `/tmp`. El SlackBuild detecta solo si la
 máquina es i586/i686 (32 bits) o x86_64, y también sirve suelto, al estilo
@@ -309,17 +339,18 @@ Iniciá sesión en `http://127.0.0.1:8099` con el código `GOODCODE` (@santiago)
 
 ## Hoja de ruta
 
-1. **0.2, participar**: ver un hilo completo, marcadores y marcar
-   notificaciones como leídas. (Publicar, responder, boost y favorito ya
-   están.)
-2. **Búsqueda y tendencias**: buscar cuentas, hashtags y publicaciones, y en
-   Explorar las pestañas Publicaciones, Etiquetas, Personas y Noticias.
-3. **0.3, explorar**: perfiles, seguir y dejar de seguir, columnas de
-   hashtag y de lista, ver y votar encuestas.
-4. **0.4, tiempo real**: streaming, notificaciones del escritorio,
-   filtros, emojis propios de cada servidor.
-5. **0.5**: ordenar columnas, traducciones de la interfaz. (Varias
-   cuentas ya está, 0.1.6.)
+1. **0.3, buscar y explorar**: búsqueda (cuentas, hashtags y
+   publicaciones), en Explorar las pestañas Publicaciones, Etiquetas,
+   Personas y Noticias, columnas de hashtag y de lista, marcadores, ver y
+   votar encuestas, mostrar las citas dentro de la publicación.
+2. **0.4**: notificaciones del escritorio, filtros, emojis propios de cada
+   servidor, un punto en la pestaña de las otras cuentas cuando tienen
+   novedades.
+3. **0.5**: ordenar columnas, traducciones de la interfaz.
+
+Ya están: publicar, responder, boost, citar y favorito (0.1.3–0.1.5),
+varias cuentas (0.1.6), y en la 0.2 el tiempo real, perfiles, hilos,
+quién dio favorito y la galería de fotos.
 
 ## Ícono
 

@@ -9,6 +9,7 @@
 #include "account.h"
 #include "api.h"
 #include "app.h"
+#include "browse.h"
 #include "compose.h"
 #include "config.h"
 #include "emoji.h"
@@ -28,12 +29,18 @@
 static const struct {
     const char *id, *title, *path;
     TimelineKind kind;
+    const char *stream;     /* streaming API path for live updates */
 } COLUMNS[] = {
-    { "home",          N_("Home"),          "/api/v1/timelines/home",             TIMELINE_STATUSES },
-    { "notifications", N_("Notifications"), "/api/v1/notifications",              TIMELINE_NOTIFICATIONS },
-    { "local",         N_("This server"),   "/api/v1/timelines/public?local=true", TIMELINE_STATUSES },
-    { "federated",     N_("Federated"),     "/api/v1/timelines/public",           TIMELINE_STATUSES },
-    { "explore",       N_("Explore"),       "/api/v1/trends/statuses",            TIMELINE_TRENDS },
+    { "home",          N_("Home"),          "/api/v1/timelines/home",             TIMELINE_STATUSES,
+      "/api/v1/streaming/user" },
+    { "notifications", N_("Notifications"), "/api/v1/notifications",              TIMELINE_NOTIFICATIONS,
+      "/api/v1/streaming/user/notification" },
+    { "local",         N_("This server"),   "/api/v1/timelines/public?local=true", TIMELINE_STATUSES,
+      "/api/v1/streaming/public/local" },
+    { "federated",     N_("Federated"),     "/api/v1/timelines/public",           TIMELINE_STATUSES,
+      "/api/v1/streaming/public" },
+    { "explore",       N_("Explore"),       "/api/v1/trends/statuses",            TIMELINE_TRENDS,
+      NULL },
 };
 #define N_COLUMNS ((int)G_N_ELEMENTS(COLUMNS))
 
@@ -273,6 +280,7 @@ static void switch_to(Account *a)
         rebuild_tabs();
         return;
     }
+    browse_close();   /* its ids belong to the other server */
     account = a;
     if (a)
         account_set_current(a);
@@ -337,6 +345,7 @@ static void logout(Account *a)
         return;
     account_forget(a);
     if (a == account) {
+        browse_close();
         /* the columns leave it before it is freed */
         account = NULL;
         update_columns();
@@ -507,6 +516,14 @@ static void rebuild_tabs(void)
     gtk_widget_show_all(tabs_box);
 }
 
+/* More frequent refreshes while the window is in front. */
+static void window_active(GObject *w, GParamSpec *p, gpointer data)
+{
+    (void)p;
+    (void)data;
+    timeline_set_app_focus(gtk_window_is_active(GTK_WINDOW(w)));
+}
+
 /* Alt+1 … Alt+9 change account. */
 static gboolean window_key(GtkWidget *w, GdkEventKey *ev, gpointer data)
 {
@@ -632,6 +649,7 @@ static GtkWidget *build_deck(void)
     deck_box = hbox;
     for (i = 0; i < N_COLUMNS; i++) {
         columns[i] = timeline_new(_(COLUMNS[i].title), COLUMNS[i].path, COLUMNS[i].kind);
+        timeline_set_stream(columns[i], COLUMNS[i].stream);
         /* The deck does not own the columns: they live while Elephant runs. */
         g_object_ref_sink(timeline_widget(columns[i]));
     }
@@ -724,6 +742,7 @@ static void build_window(void)
     gtk_box_pack_start(GTK_BOX(top), tabs_box, FALSE, FALSE, 2);
     gtk_box_pack_start(GTK_BOX(vbox), top, FALSE, FALSE, 0);
     g_signal_connect(window, "key-press-event", G_CALLBACK(window_key), NULL);
+    g_signal_connect(window, "notify::is-active", G_CALLBACK(window_active), NULL);
 
     pages = gtk_notebook_new();
     gtk_notebook_set_show_tabs(GTK_NOTEBOOK(pages), FALSE);

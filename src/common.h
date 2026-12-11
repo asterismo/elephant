@@ -6,7 +6,7 @@
 
 #include <glib.h>
 
-#define ELEPHANT_VERSION "0.1.6"
+#define ELEPHANT_VERSION "0.2.0"
 #define ELEPHANT_UA      "Elephant/" ELEPHANT_VERSION " (GTK2)"
 
 #ifdef ENABLE_NLS
@@ -14,6 +14,7 @@
 #else
 #  define _(s)  (s)
 #  define N_(s) (s)
+#  define ngettext(s, p, n) ((n) == 1 ? (s) : (p))
 #endif
 
 /* Releases freed memory back to the system where the C library allows it
