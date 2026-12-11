@@ -2,3 +2,5 @@ elephant
 src/*.o
 .installed-prefix
 slackbuild/*.tar.gz
+__pycache__/
+*.pyc
