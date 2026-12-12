@@ -27,4 +27,7 @@ void compose_reply(const ComposeReply *r);
  * acct, excerpt and manual of the struct. */
 void compose_quote(const ComposeReply *r);
 
+/* A new post that starts with @acct; direct: a private mention. */
+void compose_mention(const char *acct, gboolean direct);
+
 #endif

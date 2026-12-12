@@ -25,7 +25,7 @@ Elephant no baja esa página: le pide al servidor solo los datos (en JSON) y
 los muestra con GTK2, igual que un cliente de correo muestra los mails. Así
 funcionan también Tusky en Android o Tokodon en KDE.
 
-## Qué hace (versión 0.2.0)
+## Qué hace (versión 0.2.1)
 
 **Columnas**
 - **Inicio**, **Notificaciones**, **Este servidor**, **Federada** y
@@ -39,6 +39,10 @@ funcionan también Tusky en Android o Tokodon en KDE.
   segundos** mientras Elephant está al frente, cada **5 minutos** cuando
   está en segundo plano, y **enseguida al volver** a la ventana (las dos
   cosas se cambian en Preferencias).
+- Una **barrita fina bajo el título** muestra el ciclo: se va llenando
+  hasta la próxima actualización (como un reloj de arena), un segmento va
+  y viene mientras carga, y en vivo es una línea verde que se ilumina
+  cuando llega algo.
 - Si estás leyendo más abajo, lo nuevo no te mueve la columna: espera en
   un botón **"↑ 3 new posts"** arriba. Al tocarlo (o al volver arriba de
   todo) aparecen.
@@ -94,9 +98,15 @@ funcionan también Tusky en Android o Tokodon en KDE.
 
 **Navegar sin salir de Elephant** (una ventana con **← Back**)
 - **Perfiles**: clic en el avatar o el nombre de alguien, o en una
-  @mención, abre su perfil: bio, campos, cantidad de publicaciones,
-  seguidos y seguidores (que también se pueden ver), el botón **Follow /
-  Unfollow** y sus publicaciones, con "Load older posts".
+  @mención, abre su perfil como en la web: la portada con el avatar
+  encima, "👋 Follows you" si te sigue, seguidores, seguidos (los dos se
+  pueden ver), publicaciones y año en que se unió, la bio, los campos en
+  recuadros y los botones **✉ Private mention**, **Follow / Unfollow** y
+  **⋯** (mencionar, silenciar, bloquear, abrir en el navegador, copiar el
+  enlace). Debajo, sus publicaciones, con "Load older posts".
+- **Hashtags**: clic en un #hashtag muestra sus publicaciones (las que
+  conoce tu servidor), cuántas hubo en los últimos 7 días y el botón
+  **Follow hashtag**, para que aparezcan también en tu Inicio.
 - **Conversaciones**: el número de respuestas abre el hilo completo, con
   lo anterior arriba, la publicación marcada con una barra violeta y las
   respuestas con sangría según a quién contestan.
@@ -145,6 +155,8 @@ funcionan también Tusky en Android o Tokodon en KDE.
   color, así se ven con cualquier tema.
 
 **Preferencias** (Edit → Preferences, Ctrl+,)
+- **Fuente de las publicaciones** y su tamaño: cualquiera de las
+  instaladas (monoespaciada, condensada, con serifa…) o la del sistema.
 - Miniaturas: siempre, al hacer clic o nunca.
 - Abrir los CW y mostrar los medios sensibles sin clic.
 - En vivo sí o no, y cada cuánto actualizar si no hay conexión en vivo:
@@ -212,7 +224,7 @@ cd elephant
 ./install.sh --package
 ```
 
-Eso usa `slackbuild/build-all.sh`: arma `elephant-0.2.0.tar.gz` con el
+Eso usa `slackbuild/build-all.sh`: arma `elephant-0.2.1.tar.gz` con el
 código, corre `slackbuild/elephant.SlackBuild` y lo instala con
 `upgradepkg`. El paquete queda en `/tmp`. El SlackBuild detecta solo si la
 máquina es i586/i686 (32 bits) o x86_64, y también sirve suelto, al estilo

@@ -9,6 +9,7 @@
 #include "api.h"
 
 #include <json-c/json.h>
+#include <stdlib.h>
 #include <string.h>
 
 static char *dup_str(json_object *o, const char *key)
@@ -410,11 +411,40 @@ gboolean api_parse_relationship(const char *json, ApiRelationship *r)
         r->following = get_bool(o, "following");
         r->requested = get_bool(o, "requested");
         r->followed_by = get_bool(o, "followed_by");
+        r->muting = get_bool(o, "muting");
+        r->blocking = get_bool(o, "blocking");
         ok = TRUE;
     }
     if (root)
         json_object_put(root);
     return ok;
+}
+
+gboolean api_parse_tag(const char *json, gboolean *following, int *uses, int *people)
+{
+    json_object *root = json ? json_tokener_parse(json) : NULL, *h;
+    size_t i, n;
+
+    *following = FALSE;
+    *uses = *people = 0;
+    if (!root || !json_object_is_type(root, json_type_object)) {
+        if (root)
+            json_object_put(root);
+        return FALSE;
+    }
+    *following = get_bool(root, "following");
+    h = get_obj(root, "history", json_type_array);
+    n = h ? MIN(json_object_array_length(h), 7) : 0;
+    for (i = 0; i < n; i++) {
+        json_object *d = json_object_array_get_idx(h, i);
+        char *u = dup_str(d, "uses"), *a = dup_str(d, "accounts");
+        *uses += u ? atoi(u) : get_int(d, "uses");
+        *people += a ? atoi(a) : get_int(d, "accounts");
+        g_free(u);
+        g_free(a);
+    }
+    json_object_put(root);
+    return TRUE;
 }
 
 gboolean api_parse_search_hit(const char *json, char **status_id, char **account_id)

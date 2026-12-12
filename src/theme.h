@@ -29,6 +29,11 @@ const char *theme_secondary(void);
  * disappear with the dark theme. */
 GtkWidget *theme_action_image(const char *icon_name, const char *stock, GtkIconSize size);
 
+/* The font of the posts (a Pango font name such as "DejaVu Sans Mono
+ * 10"); NULL or "" for the system's. Changes it at once, also in the
+ * windows already open. */
+void theme_set_post_font(const char *font);
+
 const char *theme_name(ThemeKind k);   /* "system", "light", "dark" */
 const char *view_name(ViewKind v);     /* "classic", "styled" */
 ThemeKind   theme_from_name(const char *s);

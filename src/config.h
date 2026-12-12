@@ -13,6 +13,7 @@ typedef enum {
 
 typedef struct {
     char *browser;          /* command that opens web links */
+    char *post_font;        /* font of the posts ("DejaVu Sans Mono 10"), "" = the system's */
     char *media_player;     /* command that plays video/audio URLs */
     int   focus_seconds;    /* refresh while the window is in front, 0 = off */
     int   idle_minutes;     /* refresh while it is in the background, 0 = off */

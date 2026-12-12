@@ -76,9 +76,13 @@ void        api_account_free(ApiAccount *a);
 /* GET /api/v1/accounts/relationships: does the logged-in account follow
  * this one (or has asked to)? */
 typedef struct {
-    gboolean following, requested, followed_by;
+    gboolean following, requested, followed_by, muting, blocking;
 } ApiRelationship;
 gboolean api_parse_relationship(const char *json, ApiRelationship *r);
+
+/* GET /api/v1/tags/:name: is it followed, and how much it was used in
+ * the last 7 days (posts and people). */
+gboolean api_parse_tag(const char *json, gboolean *following, int *uses, int *people);
 
 /* GET /api/v2/search with resolve=true for one URL: the first post or
  * account found. Returns TRUE and sets one of *status_id / *account_id. */

@@ -61,6 +61,11 @@ static void row(GtkWidget *table, int r, const char *text, GtkWidget *w)
     }
 }
 
+static void font_sys_toggled(GtkToggleButton *b, gpointer data)
+{
+    gtk_widget_set_sensitive(GTK_WIDGET(data), !gtk_toggle_button_get_active(b));
+}
+
 gboolean prefs_show(GtkWindow *parent)
 {
     static const char *const views[] = { N_("Classic: simple, with lines"),
@@ -68,7 +73,7 @@ gboolean prefs_show(GtkWindow *parent)
     static const char *const themes[] = { N_("System"), N_("Light"), N_("Dark"), NULL };
     static const char *const thumbs[] = { N_("Always"), N_("When I click"), N_("Never"), NULL };
     GtkWidget *d, *vbox, *t;
-    GtkWidget *view_c, *theme_c, *thumbs_c, *cw_c, *sens_c;
+    GtkWidget *view_c, *theme_c, *thumbs_c, *cw_c, *sens_c, *font_b, *font_sys, *fbox;
     GtkWidget *live_c, *notif_s, *refresh_s, *max_s, *browser_e, *player_e;
     gboolean saved = FALSE;
 
@@ -84,11 +89,31 @@ gboolean prefs_show(GtkWindow *parent)
     gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(d))), vbox,
                        TRUE, TRUE, 0);
 
-    t = section(vbox, _("Look"), 2);
+    t = section(vbox, _("Look"), 3);
     view_c = combo(views, view_get() == VIEW_CLASSIC ? 0 : 1);
     row(t, 0, _("_Posts:"), view_c);
     theme_c = combo(themes, (int)theme_get());
     row(t, 1, _("_Colors:"), theme_c);
+    /* any installed font: monospaced, condensed, serif... and its size */
+    fbox = gtk_hbox_new(FALSE, 8);
+    font_b = gtk_font_button_new();
+    gtk_font_button_set_title(GTK_FONT_BUTTON(font_b), _("Font of the posts"));
+    gtk_font_button_set_use_font(GTK_FONT_BUTTON(font_b), TRUE);
+    gtk_font_button_set_use_size(GTK_FONT_BUTTON(font_b), FALSE);
+    {
+        char *sys = NULL;
+        g_object_get(gtk_settings_get_default(), "gtk-font-name", &sys, NULL);
+        gtk_font_button_set_font_name(GTK_FONT_BUTTON(font_b),
+                                      *config.post_font ? config.post_font : (sys ? sys : "Sans 10"));
+        g_free(sys);
+    }
+    font_sys = gtk_check_button_new_with_mnemonic(_("_System font"));
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(font_sys), !*config.post_font);
+    gtk_widget_set_sensitive(font_b, *config.post_font != '\0');
+    g_signal_connect(font_sys, "toggled", G_CALLBACK(font_sys_toggled), font_b);
+    gtk_box_pack_start(GTK_BOX(fbox), font_b, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(fbox), font_sys, FALSE, FALSE, 0);
+    row(t, 2, _("_Font of the posts:"), fbox);
 
     t = section(vbox, _("Content"), 3);
     thumbs_c = combo(thumbs, (int)config.thumbnails);
@@ -131,6 +156,10 @@ gboolean prefs_show(GtkWindow *parent)
         theme_set((ThemeKind)gtk_combo_box_get_active(GTK_COMBO_BOX(theme_c)));
         config_set_str(&config.view, view_name(view_get()));
         config_set_str(&config.theme, theme_name(theme_get()));
+        config_set_str(&config.post_font,
+                       gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(font_sys)) ? ""
+                       : gtk_font_button_get_font_name(GTK_FONT_BUTTON(font_b)));
+        theme_set_post_font(config.post_font);
         config.thumbnails = (ThumbMode)gtk_combo_box_get_active(GTK_COMBO_BOX(thumbs_c));
         config.expand_cw = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(cw_c));
         config.show_sensitive = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(sens_c));

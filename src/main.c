@@ -786,6 +786,8 @@ int main(int argc, char **argv)
     theme_init();
     theme_set(theme_from_name(config.theme));
     view_set(view_from_name(config.view));
+    if (*config.post_font)
+        theme_set_post_font(config.post_font);
     net_init();
     build_window();
     theme_apply_to(window);

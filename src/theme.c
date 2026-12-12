@@ -106,6 +106,23 @@ GtkWidget *theme_action_image(const char *icon_name, const char *stock, GtkIconS
     return gtk_image_new_from_stock(stock, size);
 }
 
+/* Posts are named "elephant-post": a style for that name sets their font.
+ * A style redefined with the same name replaces the old one. */
+void theme_set_post_font(const char *font)
+{
+    char *sys = NULL, *rc;
+
+    if (!font || !*font)
+        g_object_get(gtk_settings_get_default(), "gtk-font-name", &sys, NULL);
+    rc = g_strdup_printf("style \"elephant-post-font\" { font_name = \"%s\" }\n"
+                         "widget \"*elephant-post*\" style \"elephant-post-font\"\n",
+                         font && *font ? font : (sys ? sys : "Sans 10"));
+    gtk_rc_parse_string(rc);
+    gtk_rc_reset_styles(gtk_settings_get_default());
+    g_free(rc);
+    g_free(sys);
+}
+
 const char *theme_name(ThemeKind k)
 {
     return k == THEME_DARK ? "dark" : k == THEME_LIGHT ? "light" : "system";

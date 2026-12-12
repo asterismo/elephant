@@ -1117,6 +1117,38 @@ void compose_show(void)
     compose_open(NULL, FALSE);
 }
 
+/* A new post that starts with @acct; direct: a private mention. */
+void compose_mention(const char *acct, gboolean direct)
+{
+    Compose *c;
+    GtkTextBuffer *b;
+    GtkTextIter end;
+    char *text;
+    guint i;
+
+    if (open_compose) {
+        gtk_window_present(GTK_WINDOW(open_compose->window));
+        app_status(_("Finish or close the post you are writing first."));
+        return;
+    }
+    compose_open(NULL, FALSE);
+    c = open_compose;
+    if (!c)
+        return;
+    b = gtk_text_view_get_buffer(GTK_TEXT_VIEW(c->text));
+    text = g_strdup_printf("@%s ", acct);
+    gtk_text_buffer_set_text(b, text, -1);
+    g_free(text);
+    gtk_text_buffer_get_end_iter(b, &end);
+    gtk_text_buffer_place_cursor(b, &end);
+    popup_hide(c);
+    for (i = 0; direct && i < G_N_ELEMENTS(VISIBILITY); i++)
+        if (strcmp(VISIBILITY[i].value, "direct") == 0)
+            gtk_combo_box_set_active(GTK_COMBO_BOX(c->vis_combo), (int)i);
+    if (direct)
+        gtk_window_set_title(GTK_WINDOW(c->window), _("Private mention"));
+}
+
 void compose_quote(const ComposeReply *r)
 {
     if (open_compose) {

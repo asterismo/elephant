@@ -14,6 +14,9 @@ void browse_profile(const char *account_id);
 /* A post with its whole conversation, by its id on our server. */
 void browse_thread(const char *status_id);
 
+/* The posts of a hashtag (without the #), with a button to follow it. */
+void browse_tag(const char *tag);
+
 /* A link to a post or a profile, maybe on another server: our server is
  * asked to find it (search with resolve). If it cannot, it opens in the
  * browser. */

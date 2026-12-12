@@ -15,6 +15,7 @@
 #include "browse.h"
 #include "api.h"
 #include "app.h"
+#include "compose.h"
 #include "emoji.h"
 #include "html.h"
 #include "net.h"
@@ -30,7 +31,7 @@
 #define PAGE_POSTS     20
 #define MAX_DEPTH      5
 
-typedef enum { PAGE_PEOPLE, PAGE_PROFILE, PAGE_THREAD, PAGE_RESOLVE } PageKind;
+typedef enum { PAGE_PEOPLE, PAGE_PROFILE, PAGE_THREAD, PAGE_RESOLVE, PAGE_TAG } PageKind;
 
 typedef struct {
     PageKind kind;
@@ -46,7 +47,11 @@ static struct {
     char *web_url;               /* the current page in the browser */
     char *oldest;                /* profile: id of the oldest post shown */
     char *account_id;            /* profile: whose */
-    GtkWidget *follow_btn;
+    GtkWidget *follow_btn, *follows_you, *tag_info;
+    char *acct;                  /* profile: @user@server */
+    char *tag;                   /* hashtag page: the tag */
+    char *posts_base;            /* API path of the posts shown, without paging */
+    ApiRelationship rel;         /* profile: following, muting...; tag: following */
     GSList *labels;              /* header labels that follow the width */
     GtkWidget *focus_post;       /* thread: the post that was asked for */
 } B;
@@ -130,11 +135,20 @@ static void clear(void)
     g_slist_free(B.labels);
     B.labels = NULL;
     B.follow_btn = NULL;
+    B.follows_you = NULL;
+    B.tag_info = NULL;
     B.focus_post = NULL;
     g_free(B.oldest);
     B.oldest = NULL;
     g_free(B.account_id);
     B.account_id = NULL;
+    g_free(B.acct);
+    B.acct = NULL;
+    g_free(B.tag);
+    B.tag = NULL;
+    g_free(B.posts_base);
+    B.posts_base = NULL;
+    memset(&B.rel, 0, sizeof B.rel);
     gtk_widget_hide(B.more);
     elephant_trim_memory();
 }
@@ -243,60 +257,73 @@ static void people_loaded(NetResp *r, gpointer data)
     g_ptr_array_unref(arr);
 }
 
-/* ------------------------------------------------------------ profile */
+/* ------------------------------------------------------- shared pieces */
 
-static void set_follow_button(const ApiRelationship *rel)
+/* A box with rounded corners and a thin border, like the fields of a
+ * profile on the web. The colors come from the theme. */
+static void rounded(cairo_t *cr, double x, double y, double w, double h, double r)
 {
-    if (!B.follow_btn)
-        return;
-    gtk_button_set_label(GTK_BUTTON(B.follow_btn),
-                         rel->following ? _("Unfollow")
-                         : rel->requested ? _("Cancel follow request")
-                         : rel->followed_by ? _("Follow back") : _("Follow"));
-    g_object_set_data(G_OBJECT(B.follow_btn), "following",
-                      GINT_TO_POINTER(rel->following || rel->requested));
-    gtk_widget_set_sensitive(B.follow_btn, TRUE);
-    gtk_widget_show(B.follow_btn);
+    cairo_new_sub_path(cr);
+    cairo_arc(cr, x + w - r, y + r, r, -G_PI / 2, 0);
+    cairo_arc(cr, x + w - r, y + h - r, r, 0, G_PI / 2);
+    cairo_arc(cr, x + r, y + h - r, r, G_PI / 2, G_PI);
+    cairo_arc(cr, x + r, y + r, r, G_PI, 3 * G_PI / 2);
+    cairo_close_path(cr);
 }
 
-static void relationship_loaded(NetResp *r, gpointer data)
+static gboolean rbox_expose(GtkWidget *w, GdkEventExpose *ev, gpointer data)
 {
-    Req *rq = data;
-    ApiRelationship rel;
+    GtkStyle *st = gtk_widget_get_style(w);
+    GdkColor *fg = &st->fg[GTK_STATE_NORMAL], *bg = &st->base[GTK_STATE_NORMAL];
+    gboolean filled = GPOINTER_TO_INT(data);
+    GtkAllocation a;
+    cairo_t *cr;
 
-    if (req_current(rq)) {
-        if (!r->error && api_parse_relationship(r->body, &rel))
-            set_follow_button(&rel);
-        else if (r->error) {
-            char *m = api_error_message(r);
-            app_status(_("Could not do it: %s"), m);
-            g_free(m);
-            if (B.follow_btn)
-                gtk_widget_set_sensitive(B.follow_btn, TRUE);
-        }
+    gtk_widget_get_allocation(w, &a);
+    cr = gdk_cairo_create(gtk_widget_get_window(w));
+    gdk_cairo_region(cr, ev->region);
+    cairo_clip(cr);
+    rounded(cr, a.x + .5, a.y + .5, a.width - 1, a.height - 1, filled ? 6 : 8);
+    if (filled) {
+        cairo_set_source_rgba(cr, fg->red / 65535., fg->green / 65535., fg->blue / 65535., .12);
+        cairo_fill(cr);
+    } else {
+        cairo_set_source_rgb(cr, bg->red / 65535., bg->green / 65535., bg->blue / 65535.);
+        cairo_fill_preserve(cr);
+        cairo_set_source_rgba(cr, fg->red / 65535., fg->green / 65535., fg->blue / 65535., .22);
+        cairo_set_line_width(cr, 1);
+        cairo_stroke(cr);
     }
-    g_free(rq);
+    cairo_destroy(cr);
+    return FALSE;
 }
 
-static void follow_clicked(GtkButton *b, gpointer data)
+/* filled: a small badge ("Follows you"); otherwise a bordered box. */
+static GtkWidget *rbox(GtkWidget *child, int pad, gboolean filled)
 {
-    Account *acc = app_account();
-    gboolean following = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "following"));
-    char *url;
-
-    (void)data;
-    if (!acc || !B.account_id)
-        return;
-    gtk_widget_set_sensitive(GTK_WIDGET(b), FALSE);
-    url = g_strdup_printf("%s/api/v1/accounts/%s/%s", acc->instance, B.account_id,
-                          following ? "unfollow" : "follow");
-    net_request("POST", url, acc->token, NULL, relationship_loaded, req_new(NULL));
-    g_free(url);
+    GtkWidget *al = gtk_alignment_new(0, 0, 1, 1);
+    gtk_alignment_set_padding(GTK_ALIGNMENT(al), (guint)pad / 2 + 1, (guint)pad / 2 + 1,
+                              (guint)pad, (guint)pad);
+    gtk_container_add(GTK_CONTAINER(al), child);
+    g_signal_connect(al, "expose-event", G_CALLBACK(rbox_expose), GINT_TO_POINTER(filled));
+    gtk_widget_set_redraw_on_allocate(al, TRUE);
+    return al;
 }
 
-static void load_profile_posts(void);
+static GtkWidget *plain_label(const char *markup)
+{
+    GtkWidget *l = gtk_label_new(NULL);
+    char *em = emoji_markup(markup);
+    gtk_label_set_markup(GTK_LABEL(l), em);
+    g_free(em);
+    gtk_misc_set_alignment(GTK_MISC(l), 0, 0.5);
+    return l;
+}
 
-static void profile_posts_loaded(NetResp *r, gpointer data)
+/* Posts of a profile or a hashtag, 20 at a time, with "Load older posts". */
+static void load_posts(void);
+
+static void posts_loaded(NetResp *r, gpointer data)
 {
     Req *rq = data;
     GPtrArray *arr;
@@ -332,39 +359,311 @@ static void profile_posts_loaded(NetResp *r, gpointer data)
     g_ptr_array_unref(arr);
 }
 
-static void load_profile_posts(void)
+static void load_posts(void)
 {
     char *path;
-    if (!B.account_id)
+    if (!B.posts_base)
         return;
     path = B.oldest
-        ? g_strdup_printf("/api/v1/accounts/%s/statuses?limit=%d&exclude_replies=true&max_id=%s",
-                          B.account_id, PAGE_POSTS, B.oldest)
-        : g_strdup_printf("/api/v1/accounts/%s/statuses?limit=%d&exclude_replies=true",
-                          B.account_id, PAGE_POSTS);
+        ? g_strdup_printf("%s%climit=%d&max_id=%s", B.posts_base,
+                          strchr(B.posts_base, '?') ? '&' : '?', PAGE_POSTS, B.oldest)
+        : g_strdup_printf("%s%climit=%d", B.posts_base,
+                          strchr(B.posts_base, '?') ? '&' : '?', PAGE_POSTS);
     gtk_button_set_label(GTK_BUTTON(B.more), _("Loading…"));
     gtk_widget_set_sensitive(B.more, FALSE);
-    api_get(path, profile_posts_loaded, req_new(NULL));
+    api_get(path, posts_loaded, req_new(NULL));
     g_free(path);
 }
 
-static gboolean counts_link(GtkLabel *l, const char *uri, gpointer data)
+/* ------------------------------------------------------------ profile */
+
+#define BANNER_H   150
+#define AVATAR_BIG 88
+
+/* The header picture with the avatar over its bottom left corner, drawn in
+ * one area: GTK2 cannot overlap widgets. */
+static gboolean banner_expose(GtkWidget *w, GdkEventExpose *ev, gpointer data)
 {
-    char *path, *title;
-    (void)l;
+    GdkPixbuf *hp = g_object_get_data(G_OBJECT(w), "header");
+    GdkPixbuf *ap = g_object_get_data(G_OBJECT(w), "avatar");
+    GtkStyle *st = gtk_widget_get_style(w);
+    GdkColor *bg = &st->bg[GTK_STATE_NORMAL];
+    GtkAllocation a;
+    cairo_t *cr;
+    double ax = 16, ay = BANNER_H - AVATAR_BIG / 2;
+
     (void)data;
-    if (!B.account_id)
-        return TRUE;
-    if (strcmp(uri, "elephant:followers") == 0 || strcmp(uri, "elephant:following") == 0) {
-        gboolean followers = uri[9] == 'f' && uri[15] == 'r';
-        path = g_strdup_printf("/api/v1/accounts/%s/%s", B.account_id,
-                               followers ? "followers" : "following");
-        title = g_strdup(followers ? _("Followers") : _("Following"));
-        browse_people(title, path);
-        g_free(title);
-        g_free(path);
+    gtk_widget_get_allocation(w, &a);
+    cr = gdk_cairo_create(gtk_widget_get_window(w));
+    gdk_cairo_region(cr, ev->region);
+    cairo_clip(cr);
+    cairo_translate(cr, a.x, a.y);
+
+    cairo_save(cr);
+    cairo_rectangle(cr, 0, 0, a.width, BANNER_H);
+    cairo_clip(cr);
+    if (hp) {   /* cover: fill the strip, cropping what is left over */
+        double pw = gdk_pixbuf_get_width(hp), ph = gdk_pixbuf_get_height(hp);
+        double s = MAX(a.width / pw, BANNER_H / ph);
+        cairo_translate(cr, (a.width - pw * s) / 2, (BANNER_H - ph * s) / 2);
+        cairo_scale(cr, s, s);
+        gdk_cairo_set_source_pixbuf(cr, hp, 0, 0);
+        cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
+        cairo_paint(cr);
+    } else {
+        cairo_pattern_t *g = cairo_pattern_create_linear(0, 0, a.width, BANNER_H);
+        cairo_pattern_add_color_stop_rgb(g, 0, 0x63 / 255., 0x64 / 255., 1);
+        cairo_pattern_add_color_stop_rgb(g, 1, 0x56 / 255., 0x3a / 255., 0xcc / 255.);
+        cairo_set_source(cr, g);
+        cairo_paint(cr);
+        cairo_pattern_destroy(g);
     }
+    cairo_restore(cr);
+
+    /* the avatar, rounded, with a ring of the background color */
+    rounded(cr, ax - 4, ay - 4, AVATAR_BIG + 8, AVATAR_BIG + 8, 16);
+    cairo_set_source_rgb(cr, bg->red / 65535., bg->green / 65535., bg->blue / 65535.);
+    cairo_fill(cr);
+    rounded(cr, ax, ay, AVATAR_BIG, AVATAR_BIG, 12);
+    if (ap) {
+        cairo_save(cr);
+        cairo_clip(cr);
+        cairo_translate(cr, ax, ay);
+        cairo_scale(cr, (double)AVATAR_BIG / gdk_pixbuf_get_width(ap),
+                    (double)AVATAR_BIG / gdk_pixbuf_get_height(ap));
+        gdk_cairo_set_source_pixbuf(cr, ap, 0, 0);
+        cairo_paint(cr);
+        cairo_restore(cr);
+    } else {
+        cairo_set_source_rgb(cr, .5, .5, .55);
+        cairo_fill(cr);
+    }
+    cairo_destroy(cr);
+    return FALSE;
+}
+
+static void banner_header_loaded(GdkPixbuf *pb, gpointer data)
+{
+    GtkWidget *w = data;
+    if (pb && gtk_widget_get_parent(w)) {
+        g_object_set_data_full(G_OBJECT(w), "header", g_object_ref(pb), g_object_unref);
+        gtk_widget_queue_draw(w);
+    }
+    g_object_unref(w);
+}
+
+static void banner_avatar_loaded(GdkPixbuf *pb, gpointer data)
+{
+    GtkWidget *w = data;
+    if (pb && gtk_widget_get_parent(w)) {
+        g_object_set_data_full(G_OBJECT(w), "avatar", g_object_ref(pb), g_object_unref);
+        gtk_widget_queue_draw(w);
+    }
+    g_object_unref(w);
+}
+
+static GtkWidget *banner_new(const ApiAccount *a)
+{
+    GtkWidget *w = gtk_drawing_area_new();
+    gtk_widget_set_size_request(w, -1, BANNER_H + AVATAR_BIG / 2 + 4);
+    g_signal_connect(w, "expose-event", G_CALLBACK(banner_expose), NULL);
+    gtk_widget_set_redraw_on_allocate(w, TRUE);
+    /* the default header of Mastodon is a "missing" picture: skip it */
+    if (a->header && *a->header && !strstr(a->header, "/missing.png") && !strstr(a->header, "missing"))
+        net_image(a->header, 1200, 600, banner_header_loaded, g_object_ref(w));
+    if (a->avatar && *a->avatar)
+        net_image(a->avatar, AVATAR_BIG * 2, AVATAR_BIG * 2, banner_avatar_loaded, g_object_ref(w));
+    return w;
+}
+
+static void update_profile_buttons(void)
+{
+    const ApiRelationship *rel = &B.rel;
+    if (!B.follow_btn)
+        return;
+    gtk_button_set_label(GTK_BUTTON(B.follow_btn),
+                         rel->blocking ? _("Unblock")
+                         : rel->following ? _("Unfollow")
+                         : rel->requested ? _("Cancel follow request")
+                         : rel->followed_by ? _("Follow back") : _("Follow"));
+    gtk_widget_set_sensitive(B.follow_btn, TRUE);
+    gtk_widget_show(B.follow_btn);
+    if (B.follows_you)
+        gtk_widget_set_visible(B.follows_you, rel->followed_by);
+}
+
+static void relationship_loaded(NetResp *r, gpointer data)
+{
+    Req *rq = data;
+    ApiRelationship rel;
+
+    if (req_current(rq)) {
+        if (!r->error && api_parse_relationship(r->body, &rel)) {
+            B.rel = rel;
+            update_profile_buttons();
+        } else if (r->error) {
+            char *m = api_error_message(r);
+            app_status(_("Could not do it: %s"), m);
+            g_free(m);
+            if (B.follow_btn)
+                gtk_widget_set_sensitive(B.follow_btn, TRUE);
+        }
+    }
+    g_free(rq);
+}
+
+/* POST /api/v1/accounts/:id/<what>: follow, unfollow, mute, block... */
+static void account_action(const char *what)
+{
+    Account *acc = app_account();
+    char *url;
+    if (!acc || !B.account_id)
+        return;
+    if (B.follow_btn)
+        gtk_widget_set_sensitive(B.follow_btn, FALSE);
+    url = g_strdup_printf("%s/api/v1/accounts/%s/%s", acc->instance, B.account_id, what);
+    net_request("POST", url, acc->token, NULL, relationship_loaded, req_new(NULL));
+    g_free(url);
+}
+
+static void follow_clicked(GtkButton *b, gpointer data)
+{
+    (void)b;
+    (void)data;
+    account_action(B.rel.blocking ? "unblock"
+                   : B.rel.following || B.rel.requested ? "unfollow" : "follow");
+}
+
+static void dm_clicked(GtkButton *b, gpointer data)
+{
+    (void)b;
+    (void)data;
+    if (B.acct)
+        compose_mention(B.acct, TRUE);
+}
+
+static void menu_mention(GtkMenuItem *i, gpointer d)
+{
+    (void)i;
+    (void)d;
+    if (B.acct)
+        compose_mention(B.acct, FALSE);
+}
+
+static void menu_mute(GtkMenuItem *i, gpointer d)
+{
+    (void)i;
+    (void)d;
+    account_action(B.rel.muting ? "unmute" : "mute");
+}
+
+static void menu_block(GtkMenuItem *i, gpointer d)
+{
+    GtkWidget *dlg;
+    int r;
+    (void)i;
+    (void)d;
+    if (B.rel.blocking) {
+        account_action("unblock");
+        return;
+    }
+    dlg = gtk_message_dialog_new(GTK_WINDOW(B.window), GTK_DIALOG_MODAL, GTK_MESSAGE_QUESTION,
+                                 GTK_BUTTONS_NONE, _("Block @%s?"), B.acct ? B.acct : "");
+    gtk_message_dialog_format_secondary_text(GTK_MESSAGE_DIALOG(dlg),
+        _("You will not see their posts, they will not see yours and they will stop following you."));
+    gtk_dialog_add_buttons(GTK_DIALOG(dlg), GTK_STOCK_CANCEL, GTK_RESPONSE_CANCEL,
+                           _("_Block"), GTK_RESPONSE_OK, NULL);
+    theme_apply_to(dlg);
+    r = gtk_dialog_run(GTK_DIALOG(dlg));
+    gtk_widget_destroy(dlg);
+    if (r == GTK_RESPONSE_OK)
+        account_action("block");
+}
+
+static void menu_browser(GtkMenuItem *i, gpointer d)
+{
+    (void)i;
+    (void)d;
+    if (B.web_url)
+        app_open_link(B.web_url);
+}
+
+static void menu_copy(GtkMenuItem *i, gpointer d)
+{
+    (void)i;
+    (void)d;
+    if (B.web_url) {
+        gtk_clipboard_set_text(gtk_clipboard_get(GDK_SELECTION_CLIPBOARD), B.web_url, -1);
+        app_status(_("Link copied"));
+    }
+}
+
+static GtkWidget *menu_add(GtkWidget *menu, const char *text, GCallback cb)
+{
+    GtkWidget *item = gtk_menu_item_new_with_label(text);
+    g_signal_connect(item, "activate", cb, NULL);
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu), item);
+    return item;
+}
+
+static void more_menu_clicked(GtkButton *b, gpointer data)
+{
+    GtkWidget *menu = gtk_menu_new();
+    char *t;
+    (void)b;
+    (void)data;
+    t = g_strdup_printf(_("Mention @%s"), B.acct ? B.acct : "");
+    menu_add(menu, t, G_CALLBACK(menu_mention));
+    g_free(t);
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
+    menu_add(menu, B.rel.muting ? _("Unmute") : _("Mute"), G_CALLBACK(menu_mute));
+    menu_add(menu, B.rel.blocking ? _("Unblock") : _("Block…"), G_CALLBACK(menu_block));
+    gtk_menu_shell_append(GTK_MENU_SHELL(menu), gtk_separator_menu_item_new());
+    menu_add(menu, _("Open in browser"), G_CALLBACK(menu_browser));
+    menu_add(menu, _("Copy link to profile"), G_CALLBACK(menu_copy));
+    theme_apply_to(GTK_MENU(menu)->toplevel);
+    gtk_widget_show_all(menu);
+    g_signal_connect(menu, "selection-done", G_CALLBACK(gtk_widget_destroy), NULL);
+    gtk_menu_popup(GTK_MENU(menu), NULL, NULL, NULL, NULL, 0, gtk_get_current_event_time());
+}
+
+static gboolean stat_pressed(GtkWidget *w, GdkEventButton *ev, gpointer data)
+{
+    gboolean followers = GPOINTER_TO_INT(data);
+    char *path;
+    (void)w;
+    if (ev->type != GDK_BUTTON_PRESS || ev->button != 1 || !B.account_id)
+        return FALSE;
+    path = g_strdup_printf("/api/v1/accounts/%s/%s", B.account_id,
+                           followers ? "followers" : "following");
+    browse_people(followers ? _("Followers") : _("Following"), path);
+    g_free(path);
     return TRUE;
+}
+
+/* One column of the numbers row: a small grey title over a bold number. */
+static GtkWidget *stat(const char *title, const char *value, int link)
+{
+    GtkWidget *vb = gtk_vbox_new(FALSE, 0), *l;
+    char *m = g_markup_printf_escaped("<small><span foreground=\"%s\">%s</span></small>",
+                                      theme_secondary(), title);
+    l = plain_label(m);
+    g_free(m);
+    gtk_box_pack_start(GTK_BOX(vb), l, FALSE, FALSE, 0);
+    m = g_markup_printf_escaped(link ? "<b><u>%s</u></b>" : "<b>%s</b>", value);
+    l = plain_label(m);
+    g_free(m);
+    gtk_box_pack_start(GTK_BOX(vb), l, FALSE, FALSE, 0);
+    if (link) {
+        GtkWidget *eb = gtk_event_box_new();
+        gtk_event_box_set_visible_window(GTK_EVENT_BOX(eb), FALSE);
+        gtk_container_add(GTK_CONTAINER(eb), vb);
+        gtk_widget_set_tooltip_text(eb, _("See the list"));
+        g_signal_connect(eb, "button-press-event", G_CALLBACK(stat_pressed),
+                         GINT_TO_POINTER(link == 1));
+        return eb;
+    }
+    return vb;
 }
 
 /* Is this account the logged-in one? (local accounts come without @host) */
@@ -385,12 +684,17 @@ static gboolean is_me(const ApiAccount *a)
     return me;
 }
 
+static char *thousands(int n)
+{
+    return n >= 10000 ? g_strdup_printf("%.1fK", n / 1000.0) : g_strdup_printf("%d", n);
+}
+
 static void profile_loaded(NetResp *r, gpointer data)
 {
     Req *rq = data;
     ApiAccount *a;
-    GtkWidget *hb, *vb, *w, *bb;
-    char *m, *full_acct, *note, *path;
+    GtkWidget *vb, *hb, *w, *table;
+    char *m, *note, *path, *n1, *n2, *n3, *year;
     Account *acc = app_account();
     guint i;
 
@@ -413,68 +717,105 @@ static void profile_loaded(NetResp *r, gpointer data)
 
     /* the full @user@server, also for accounts of our own server */
     if (a->acct && !strchr(a->acct, '@') && acc && acc->acct && strchr(acc->acct, '@'))
-        full_acct = g_strconcat(a->acct, strchr(acc->acct, '@'), NULL);
+        B.acct = g_strconcat(a->acct, strchr(acc->acct, '@'), NULL);
     else
-        full_acct = g_strdup(a->acct ? a->acct : "");
+        B.acct = g_strdup(a->acct ? a->acct : "");
 
-    vb = gtk_vbox_new(FALSE, 8);
-    gtk_container_set_border_width(GTK_CONTAINER(vb), 10);
+    gtk_box_pack_start(GTK_BOX(B.box), banner_new(a), FALSE, FALSE, 0);
 
-    hb = gtk_hbox_new(FALSE, 12);
-    gtk_box_pack_start(GTK_BOX(hb), post_avatar(a->avatar, PROFILE_AVATAR), FALSE, FALSE, 0);
-    m = g_markup_printf_escaped("<big><b>%s</b></big>\n<span foreground=\"%s\">@%s</span>%s%s",
-                                a->display_name && *a->display_name ? a->display_name : a->acct,
-                                theme_secondary(), full_acct,
-                                a->locked ? "  \xf0\x9f\x94\x92" : "",
-                                a->bot ? "  \xf0\x9f\xa4\x96" : "");
-    w = label(m, FALSE);
-    gtk_widget_set_size_request(w, B.width - PROFILE_AVATAR + POST_AVATAR_SIZE - 12, -1);
+    vb = gtk_vbox_new(FALSE, 10);
+    gtk_container_set_border_width(GTK_CONTAINER(vb), 14);
+
+    /* name, "Follows you", lock and bot */
+    hb = gtk_hbox_new(FALSE, 8);
+    m = g_markup_printf_escaped("<span size=\"x-large\"><b>%s</b></span>",
+                                a->display_name && *a->display_name ? a->display_name : a->acct);
+    w = plain_label(m);
+    gtk_label_set_line_wrap(GTK_LABEL(w), TRUE);
+    gtk_label_set_line_wrap_mode(GTK_LABEL(w), PANGO_WRAP_WORD_CHAR);
     g_free(m);
-    gtk_box_pack_start(GTK_BOX(hb), w, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(hb), w, FALSE, FALSE, 0);
+    B.follows_you = rbox(plain_label(_("<small>\xf0\x9f\x91\x8b Follows you</small>")), 6, TRUE);
+    gtk_widget_set_no_show_all(B.follows_you, TRUE);
+    gtk_widget_show(gtk_bin_get_child(GTK_BIN(B.follows_you)));
+    gtk_box_pack_start(GTK_BOX(hb), B.follows_you, FALSE, FALSE, 0);
+    if (a->bot)
+        gtk_box_pack_start(GTK_BOX(hb), rbox(plain_label(_("<small>\xf0\x9f\xa4\x96 Bot</small>")), 6, TRUE),
+                           FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(vb), hb, FALSE, FALSE, 0);
+    m = g_markup_printf_escaped("<span foreground=\"%s\">@%s</span>%s", theme_secondary(), B.acct,
+                                a->locked ? "  \xf0\x9f\x94\x92" : "");
+    w = plain_label(m);
+    gtk_label_set_selectable(GTK_LABEL(w), TRUE);
+    g_free(m);
+    gtk_box_pack_start(GTK_BOX(vb), w, FALSE, FALSE, 0);
+
+    /* Followers  Following  Posts  Joined */
+    table = gtk_hbox_new(TRUE, 12);
+    n1 = thousands(a->followers);
+    n2 = thousands(a->following);
+    n3 = thousands(a->statuses);
+    year = a->created_at && strlen(a->created_at) >= 4 ? g_strndup(a->created_at, 4) : g_strdup("?");
+    gtk_box_pack_start(GTK_BOX(table), stat(_("Followers"), n1, 1), TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(table), stat(_("Following"), n2, 2), TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(table), stat(_("Posts"), n3, 0), TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(table), stat(_("Joined"), year, 0), TRUE, TRUE, 0);
+    g_free(n1);
+    g_free(n2);
+    g_free(n3);
+    g_free(year);
+    gtk_box_pack_start(GTK_BOX(vb), table, FALSE, FALSE, 0);
 
     note = html_to_pango(a->note);
     if (*note)
         gtk_box_pack_start(GTK_BOX(vb), label(note, TRUE), FALSE, FALSE, 0);
     g_free(note);
 
+    /* the fields, each in its box: a small grey name over the value */
     for (i = 0; i < a->fields->len; i++) {
         char *f = g_strdup(g_ptr_array_index(a->fields, i));
-        char *tab = strchr(f, '\t'), *val, *name;
+        char *tab = strchr(f, '\t');
         if (tab) {
+            GtkWidget *fb = gtk_vbox_new(FALSE, 1), *v;
+            char *val, *name;
             *tab = '\0';
+            name = g_markup_printf_escaped("<small><span foreground=\"%s\">%s</span></small>",
+                                           theme_secondary(), f);
+            gtk_box_pack_start(GTK_BOX(fb), plain_label(name), FALSE, FALSE, 0);
             val = html_to_pango(tab + 1);
-            name = g_markup_escape_text(f, -1);
-            m = g_strdup_printf("<span foreground=\"%s\"><b>%s</b></span>   %s",
-                                theme_secondary(), name, val);
-            gtk_box_pack_start(GTK_BOX(vb), label(m, TRUE), FALSE, FALSE, 0);
+            m = g_strdup_printf("<b>%s</b>", val);
+            v = label(m, TRUE);
+            gtk_widget_set_size_request(v, B.width + POST_AVATAR_SIZE - 24, -1);
+            B.labels = g_slist_remove(B.labels, v);   /* sized by hand */
+            gtk_box_pack_start(GTK_BOX(fb), v, FALSE, FALSE, 0);
+            gtk_box_pack_start(GTK_BOX(vb), rbox(fb, 10, FALSE), FALSE, FALSE, 0);
             g_free(m);
-            g_free(name);
             g_free(val);
+            g_free(name);
         }
         g_free(f);
     }
 
-    m = g_strdup_printf(_("%d posts    <a href=\"elephant:following\">%d following</a>    "
-                          "<a href=\"elephant:followers\">%d followers</a>"),
-                        a->statuses, a->following, a->followers);
-    w = label(m, FALSE);
-    g_signal_connect(w, "activate-link", G_CALLBACK(counts_link), NULL);
-    g_free(m);
-    gtk_box_pack_start(GTK_BOX(vb), w, FALSE, FALSE, 0);
-
-    bb = gtk_hbox_new(FALSE, 6);
+    /* Private mention   Follow   ⋯ */
     if (!is_me(a)) {
+        GtkWidget *bb = gtk_hbox_new(FALSE, 8), *b;
+        b = gtk_button_new_with_label(_("\xe2\x9c\x89 Private mention"));
+        g_signal_connect(b, "clicked", G_CALLBACK(dm_clicked), NULL);
+        gtk_box_pack_start(GTK_BOX(bb), b, TRUE, TRUE, 0);
         B.follow_btn = gtk_button_new_with_label(_("Follow"));
         g_signal_connect(B.follow_btn, "clicked", G_CALLBACK(follow_clicked), NULL);
         gtk_widget_set_no_show_all(B.follow_btn, TRUE);
         gtk_widget_set_sensitive(B.follow_btn, FALSE);
-        gtk_box_pack_start(GTK_BOX(bb), B.follow_btn, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(bb), B.follow_btn, TRUE, TRUE, 0);
+        b = gtk_button_new_with_label("\xe2\x8b\xaf");
+        gtk_widget_set_tooltip_text(b, _("More: mention, mute, block, link"));
+        g_signal_connect(b, "clicked", G_CALLBACK(more_menu_clicked), NULL);
+        gtk_box_pack_start(GTK_BOX(bb), b, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(vb), bb, FALSE, FALSE, 4);
     }
-    gtk_box_pack_start(GTK_BOX(vb), bb, FALSE, FALSE, 0);
 
     gtk_box_pack_start(GTK_BOX(B.box), vb, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(B.box), gtk_hseparator_new(), FALSE, FALSE, 4);
+    gtk_box_pack_start(GTK_BOX(B.box), gtk_hseparator_new(), FALSE, FALSE, 0);
     gtk_widget_show_all(B.box);
 
     if (B.follow_btn) {
@@ -482,9 +823,100 @@ static void profile_loaded(NetResp *r, gpointer data)
         api_get(path, relationship_loaded, req_new(NULL));
         g_free(path);
     }
-    load_profile_posts();
-    g_free(full_acct);
+    B.posts_base = g_strdup_printf("/api/v1/accounts/%s/statuses?exclude_replies=true", a->id);
+    load_posts();
     api_account_free(a);
+}
+
+/* ------------------------------------------------------------ hashtag */
+
+static void tag_button_update(void)
+{
+    if (!B.follow_btn)
+        return;
+    gtk_button_set_label(GTK_BUTTON(B.follow_btn),
+                         B.rel.following ? _("Unfollow hashtag") : _("Follow hashtag"));
+    gtk_widget_set_sensitive(B.follow_btn, TRUE);
+    gtk_widget_show(B.follow_btn);
+}
+
+static void tag_loaded(NetResp *r, gpointer data)
+{
+    Req *rq = data;
+    gboolean following;
+    int uses, people;
+
+    if (req_current(rq) && !r->error && api_parse_tag(r->body, &following, &uses, &people)) {
+        B.rel.following = following;
+        tag_button_update();
+        if (B.tag_info) {
+            char *t = g_strdup_printf(_("%d posts from %d people in the last 7 days"), uses, people);
+            char *m = g_markup_printf_escaped("<span foreground=\"%s\">%s</span>", theme_secondary(), t);
+            gtk_label_set_markup(GTK_LABEL(B.tag_info), m);
+            g_free(m);
+            g_free(t);
+        }
+    }
+    g_free(rq);
+}
+
+static void tag_follow_clicked(GtkButton *b, gpointer data)
+{
+    Account *acc = app_account();
+    char *url, *esc;
+    (void)data;
+    if (!acc || !B.tag)
+        return;
+    gtk_widget_set_sensitive(GTK_WIDGET(b), FALSE);
+    esc = g_uri_escape_string(B.tag, NULL, FALSE);
+    url = g_strdup_printf("%s/api/v1/tags/%s/%s", acc->instance, esc,
+                          B.rel.following ? "unfollow" : "follow");
+    net_request("POST", url, acc->token, NULL, tag_loaded, req_new(NULL));
+    g_free(url);
+    g_free(esc);
+}
+
+static void show_tag(const char *tag)
+{
+    GtkWidget *vb, *w;
+    char *m, *esc, *path, *title;
+    Account *acc = app_account();
+
+    clear();
+    B.tag = g_strdup(tag);
+    title = g_strconcat("#", tag, NULL);
+    set_title(title);
+    if (acc) {
+        char *u = g_strdup_printf("%s/tags/%s", acc->instance, tag);
+        set_web_url(u);
+        g_free(u);
+    }
+    vb = gtk_vbox_new(FALSE, 6);
+    gtk_container_set_border_width(GTK_CONTAINER(vb), 14);
+    m = g_markup_printf_escaped("<span size=\"xx-large\"><b>%s</b></span>", title);
+    gtk_box_pack_start(GTK_BOX(vb), plain_label(m), FALSE, FALSE, 0);
+    g_free(m);
+    B.tag_info = plain_label("");
+    gtk_box_pack_start(GTK_BOX(vb), B.tag_info, FALSE, FALSE, 0);
+    B.follow_btn = gtk_button_new_with_label(_("Follow hashtag"));
+    gtk_widget_set_tooltip_text(B.follow_btn, _("Its posts will also appear in your Home"));
+    g_signal_connect(B.follow_btn, "clicked", G_CALLBACK(tag_follow_clicked), NULL);
+    gtk_widget_set_no_show_all(B.follow_btn, TRUE);
+    w = gtk_alignment_new(0, 0, 0, 0);
+    gtk_container_add(GTK_CONTAINER(w), B.follow_btn);
+    gtk_box_pack_start(GTK_BOX(vb), w, FALSE, FALSE, 4);
+    gtk_box_pack_start(GTK_BOX(B.box), vb, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(B.box), gtk_hseparator_new(), FALSE, FALSE, 0);
+    gtk_widget_show_all(B.box);
+
+    esc = g_uri_escape_string(tag, NULL, FALSE);
+    path = g_strdup_printf("/api/v1/tags/%s", esc);
+    api_get(path, tag_loaded, req_new(NULL));
+    g_free(path);
+    B.posts_base = g_strdup_printf("/api/v1/timelines/tag/%s", esc);
+    load_posts();
+    g_free(esc);
+    g_free(title);
 }
 
 /* ------------------------------------------------------------- thread */
@@ -661,6 +1093,9 @@ static void show_page(void)
         api_get(path, status_loaded, req_new(NULL));
         g_free(path);
         break;
+    case PAGE_TAG:
+        show_tag(p->arg);
+        break;
     case PAGE_RESOLVE:
         q = g_uri_escape_string(p->arg, NULL, FALSE);
         path = g_strdup_printf("/api/v2/search?q=%s&resolve=true&limit=1", q);
@@ -693,7 +1128,7 @@ static void more_clicked(GtkButton *b, gpointer data)
 {
     (void)b;
     (void)data;
-    load_profile_posts();
+    load_posts();
 }
 
 static void destroyed(GtkWidget *w, gpointer data)
@@ -714,6 +1149,14 @@ static void destroyed(GtkWidget *w, gpointer data)
     B.oldest = NULL;
     g_free(B.account_id);
     B.account_id = NULL;
+    g_free(B.acct);
+    B.acct = NULL;
+    g_free(B.tag);
+    B.tag = NULL;
+    g_free(B.posts_base);
+    B.posts_base = NULL;
+    B.follows_you = NULL;
+    B.tag_info = NULL;
     elephant_trim_memory();
 }
 
@@ -845,6 +1288,11 @@ void browse_profile(const char *account_id)
 void browse_thread(const char *status_id)
 {
     push(PAGE_THREAD, status_id, _("Conversation"));
+}
+
+void browse_tag(const char *tag)
+{
+    push(PAGE_TAG, tag, NULL);
 }
 
 void browse_url(const char *url)

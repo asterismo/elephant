@@ -23,6 +23,7 @@ BASE = f"http://127.0.0.1:{PORT}"
 NOW = datetime.now(timezone.utc)
 STREAM_EVERY = float(os.environ.get("MOCK_STREAM_EVERY", "4"))
 STREAM_ID = [90000]
+DELAY = float(os.environ.get("MOCK_DELAY", "0"))
 LOCK = threading.Lock()
 
 NAMES = [("ana", "Ana Pérez 🇺🇾"), ("observatorio", "Observatorio 🔭"),
@@ -120,7 +121,8 @@ FOLLOWING = set()
 
 def full_account(i):
     a = account(i)
-    a.update({"url": f"{BASE}/@{a['acct']}", "header_static": None,
+    a.update({"url": f"{BASE}/@{a['acct']}",
+              "header_static": f"{BASE}/media/header.png" if i % 2 == 0 else f"{BASE}/headers/original/missing.png",
               "note": f"<p>Perfil de prueba número {i}. Me gustan los refractores y la "
                       f"<a href=\"{BASE}/tags/astro\" class=\"mention hashtag\">#<span>astro</span></a>. 🔭</p>",
               "fields": [{"name": "Web", "value": "<a href=\"https://example.com\">example.com</a>"},
@@ -130,8 +132,18 @@ def full_account(i):
     return a
 
 
+MUTED, BLOCKED, TAGS_FOLLOWED = set(), set(), set()
+
+
 def relationship(i):
-    return {"id": str(i), "following": i in FOLLOWING, "requested": False, "followed_by": i % 2 == 0}
+    return {"id": str(i), "following": i in FOLLOWING and i not in BLOCKED, "requested": False,
+            "followed_by": i % 2 == 0, "muting": i in MUTED, "blocking": i in BLOCKED}
+
+
+def tag(name):
+    return {"name": name, "url": f"{BASE}/tags/{name}", "following": name in TAGS_FOLLOWED,
+            "history": [{"day": str(1765500000 - d * 86400), "uses": str(12 - d), "accounts": str(5 + d % 3)}
+                        for d in range(7)]}
 
 
 def context(sid):
@@ -209,11 +221,19 @@ class H(BaseHTTPRequestHandler):
             return self.send(202 if video else 200,
                              {"id": mid, "type": "video" if video else "image",
                               "url": None if video else f"{BASE}/media/photo0.png", "description": desc})
-        m = re.match(r"/api/v1/accounts/(\d+)/(follow|unfollow)$", self.path)
+        m = re.match(r"/api/v1/tags/([^/]+)/(follow|unfollow)$", self.path)
+        if m:
+            self.raw()
+            t = urllib.parse.unquote(m.group(1))
+            (TAGS_FOLLOWED.add if m.group(2) == "follow" else TAGS_FOLLOWED.discard)(t)
+            sys.stderr.write(f"MOCK ACTION tag {m.group(2)} {t}\n")
+            return self.send(200, tag(t))
+        m = re.match(r"/api/v1/accounts/(\d+)/(follow|unfollow|mute|unmute|block|unblock)$", self.path)
         if m:
             self.raw()
             i = int(m.group(1))
-            (FOLLOWING.add if m.group(2) == "follow" else FOLLOWING.discard)(i)
+            {"follow": FOLLOWING.add, "unfollow": FOLLOWING.discard, "mute": MUTED.add,
+             "unmute": MUTED.discard, "block": BLOCKED.add, "unblock": BLOCKED.discard}[m.group(2)](i)
             sys.stderr.write(f"MOCK ACTION {m.group(2)} {i}\n")
             return self.send(200, relationship(i))
         m = re.match(r"/api/v1/statuses/(\d+)/(favourite|unfavourite|reblog|unreblog)$", self.path)
@@ -318,12 +338,28 @@ class H(BaseHTTPRequestHandler):
                                                      "urls": {"streaming": f"ws://127.0.0.1:{PORT}"}}})
         if u.path.startswith("/api/v1/streaming"):
             return self.stream(u.path)
+        if DELAY and ("/timelines/" in u.path or u.path == "/api/v1/notifications"):
+            time.sleep(DELAY)   # to see the loading animation
         if u.path.startswith("/api/v1/media/"):
             mid = u.path.rsplit("/", 1)[1]
             if PENDING.get(mid, 0) > 0:
                 PENDING[mid] -= 1
                 return self.send(206, {"id": mid, "url": None})
             return self.send(200, {"id": mid, "url": f"{BASE}/media/photo0.png"})
+        m = re.match(r"/api/v1/timelines/tag/([^/]+)$", u.path)
+        if m:
+            ids = [k for k in range(1999, 1600, -3)]
+            if "max_id" in q:
+                ids = [k for k in ids if k < int(q["max_id"])]
+            out = []
+            for k in ids[:int(q.get("limit", 20))]:
+                st = status(k)
+                st["content"] += f'<p><a href="{BASE}/tags/{urllib.parse.unquote(m.group(1))}" class="mention hashtag">#<span>{urllib.parse.unquote(m.group(1))}</span></a></p>'
+                out.append(st)
+            return self.send(200, out)
+        m = re.match(r"/api/v1/tags/([^/]+)$", u.path)
+        if m:
+            return self.send(200, tag(urllib.parse.unquote(m.group(1))))
         m = re.match(r"/api/v1/accounts/(\d+)$", u.path)
         if m:
             return self.send(200, full_account(int(m.group(1))))

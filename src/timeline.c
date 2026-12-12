@@ -24,13 +24,14 @@
 #include "theme.h"
 
 #include <stdlib.h>
+#include <math.h>
 #include <string.h>
 
 #define PAGE_SIZE       40
 #define TRENDS_PAGE     20
 #define MAX_CATCHUP     5     /* extra pages fetched in a row on refresh */
 #define COLUMN_MIN_W    300
-#define TICK_SECONDS    5     /* how often the refresh clock is checked */
+#define TICK_SECONDS    1     /* how often the refresh clock is checked */
 #define LIVE_BATCH      40    /* most posts shown from one burst of the stream */
 
 struct _Timeline {
@@ -56,7 +57,13 @@ struct _Timeline {
     /* new posts waiting while the user reads further down */
     GPtrArray *pending;       /* GtkWidget*, newest first */
     GtkWidget *new_btn, *title_lbl;
+    GtkWidget *bar;           /* the refresh cycle, under the header */
+    gint64 busy_since;        /* when the request on the way started */
+    gint64 live_flash;        /* when the last live post arrived */
 };
+
+static guint anim_id;         /* frames of the bar while something moves */
+static void bar_changed(Timeline *t);
 
 static GList *all_timelines;
 static gboolean app_focused = TRUE;
@@ -236,6 +243,7 @@ static void loaded(NetResp *r, gpointer data)
     }
     g_free(rq);
     t->busy = FALSE;
+    bar_changed(t);
     reset_more_button(t);
 
     if (r->error) {
@@ -358,6 +366,8 @@ static void start_request(Timeline *t, gboolean older)
     rq->older = older;
     rq->had_newest = !older && t->newest_id != NULL;
     t->busy = TRUE;
+    t->busy_since = g_get_monotonic_time();
+    bar_changed(t);
     net_request("GET", url->str, t->acc->token, NULL, loaded, rq);
     g_string_free(url, TRUE);
 }
@@ -384,6 +394,106 @@ static gboolean at_top(Timeline *t)
 {
     GtkAdjustment *adj = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(t->scroll));
     return gtk_adjustment_get_value(adj) <= gtk_adjustment_get_lower(adj) + 1;
+}
+
+/* ------------------------------------------------------- the cycle bar */
+
+/* A thin bar under the header shows the refresh cycle:
+ *  - loading: a short segment that slides back and forth;
+ *  - waiting for the next refresh: it fills up, and it is full when the
+ *    column refreshes (like an hourglass);
+ *  - live: a quiet green line that lights up when a post arrives. */
+static gboolean bar_expose(GtkWidget *w, GdkEventExpose *ev, gpointer data)
+{
+    Timeline *t = data;
+    GtkStyle *st = gtk_widget_get_style(w);
+    GdkColor *fg = &st->fg[GTK_STATE_NORMAL];
+    gint64 now = g_get_monotonic_time();
+    GtkAllocation a;
+    cairo_t *cr;
+    double width;
+
+    (void)ev;
+    gtk_widget_get_allocation(w, &a);
+    /* a drawing area has its own window: coordinates start at 0, 0 */
+    cr = gdk_cairo_create(gtk_widget_get_window(w));
+    width = a.width;
+    /* the base line, as the separator was */
+    cairo_set_source_rgba(cr, fg->red / 65535., fg->green / 65535., fg->blue / 65535., .12);
+    cairo_rectangle(cr, 0, a.height - 1, width, 1);
+    cairo_fill(cr);
+
+    if (t->acc && t->busy) {
+        double ph = fmod((now - t->busy_since) / 900000.0, 2.0);   /* 0.9 s each way */
+        double x = (ph < 1 ? ph : 2 - ph) * width * .75;
+        cairo_pattern_t *g = cairo_pattern_create_linear(x, 0, x + width * .25, 0);
+        cairo_pattern_add_color_stop_rgba(g, 0, .39, .39, 1, 0);
+        cairo_pattern_add_color_stop_rgba(g, .5, .39, .39, 1, 1);
+        cairo_pattern_add_color_stop_rgba(g, 1, .39, .39, 1, 0);
+        cairo_set_source(cr, g);
+        cairo_rectangle(cr, x, 0, width * .25, a.height);
+        cairo_fill(cr);
+        cairo_pattern_destroy(g);
+    } else if (t->acc && t->live) {
+        double age = (now - t->live_flash) / 1000000.0, glow = age < 1.5 ? 1 - age / 1.5 : 0;
+        cairo_set_source_rgba(cr, .25, .73, .31, .35 + .65 * glow);
+        cairo_rectangle(cr, 0, a.height - 2, width, 2);
+        cairo_fill(cr);
+    } else if (t->acc && t->kind != TIMELINE_TRENDS) {
+        gint64 due = (app_focused ? (gint64)config.focus_seconds
+                                  : (gint64)config.idle_minutes * 60) * G_USEC_PER_SEC;
+        if (due > 0) {
+            double f = CLAMP((double)(now - t->last_refresh) / due, 0, 1);
+            cairo_set_source_rgba(cr, .39, .39, 1, .55);
+            cairo_rectangle(cr, 0, a.height - 2, width * f, 2);
+            cairo_fill(cr);
+        }
+    }
+    cairo_destroy(cr);
+    return TRUE;
+}
+
+/* Redraws the bars: often while something moves, once a second else. */
+static gboolean bar_frame(gpointer data)
+{
+    GList *l;
+    gboolean moving = FALSE;
+    gint64 now = g_get_monotonic_time();
+
+    (void)data;
+    for (l = all_timelines; l; l = l->next) {
+        Timeline *t = l->data;
+        if (!t->bar || !gtk_widget_get_mapped(t->bar))
+            continue;
+        if (t->busy || (t->live && now - t->live_flash < 1600000))
+            moving = TRUE;
+        gtk_widget_queue_draw(t->bar);
+    }
+    if (!moving) {
+        anim_id = 0;
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static void bar_changed(Timeline *t)
+{
+    if (t->bar)
+        gtk_widget_queue_draw(t->bar);
+    if ((t->busy || t->live) && !anim_id)
+        anim_id = g_timeout_add(60, bar_frame, NULL);
+}
+
+static gboolean bar_second(gpointer data)
+{
+    GList *l;
+    (void)data;
+    for (l = all_timelines; l; l = l->next) {
+        Timeline *t = l->data;
+        if (t->bar && t->acc && !t->live && !t->busy && gtk_widget_get_mapped(t->bar))
+            gtk_widget_queue_draw(t->bar);
+    }
+    return TRUE;
 }
 
 /* ------------------------------------------------------------ updating */
@@ -465,6 +575,10 @@ static gboolean show_incoming(gpointer data)
         added++;
     }
     g_ptr_array_set_size(t->incoming, 0);
+    if (added) {
+        t->live_flash = g_get_monotonic_time();
+        bar_changed(t);
+    }
     if (waiting) {
         /* keep the waiting list within the column's limit */
         while (t->pending->len > (guint)config.max_posts) {
@@ -561,6 +675,7 @@ static void stream_state(gboolean connected, gpointer ud)
     Timeline *t = ud;
     t->live = connected;
     set_title(t);
+    bar_changed(t);
     if (connected)
         timeline_refresh(t);   /* fill the gap while it was down */
 }
@@ -753,7 +868,10 @@ Timeline *timeline_new(const char *title, const char *path, TimelineKind kind)
 
     col = gtk_vbox_new(FALSE, 0);
     gtk_box_pack_start(GTK_BOX(col), header, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(col), gtk_hseparator_new(), FALSE, FALSE, 0);
+    t->bar = gtk_drawing_area_new();
+    gtk_widget_set_size_request(t->bar, -1, 3);
+    g_signal_connect(t->bar, "expose-event", G_CALLBACK(bar_expose), t);
+    gtk_box_pack_start(GTK_BOX(col), t->bar, FALSE, FALSE, 0);
     t->new_btn = gtk_button_new_with_label("");
     gtk_button_set_focus_on_click(GTK_BUTTON(t->new_btn), FALSE);
     gtk_widget_set_tooltip_text(t->new_btn, _("Show the new posts and go to the top"));
@@ -768,8 +886,10 @@ Timeline *timeline_new(const char *title, const char *path, TimelineKind kind)
     gtk_container_add(GTK_CONTAINER(frame), col);
     gtk_widget_set_size_request(frame, COLUMN_MIN_W, -1);
     t->column = frame;
-    if (!all_timelines)
+    if (!all_timelines) {
         g_timeout_add_seconds(TICK_SECONDS, tick, NULL);
+        g_timeout_add_seconds(1, bar_second, NULL);
+    }
     all_timelines = g_list_append(all_timelines, t);
     return t;
 }

@@ -47,6 +47,10 @@
 #define URI_BOOSTS    "elephant:boosts"     /* the number of boosts */
 #define URI_PROFILE   "elephant:profile"
 
+/* The footer symbols, a bit bigger than its small text (the footer is in
+ * <small>: two <big> leave them about 1.2 times the normal size). */
+#define SYM_BIG(s)    "<big><big>" s "</big></big>"
+
 #define COLOR_FAV     "#e0a10b"   /* favorited: gold, like Mastodon */
 #define COLOR_BOOST   "#5b9cf2"   /* boosted */
 
@@ -326,11 +330,11 @@ static void set_footer(GtkWidget *w)
      * (or the conversation). Every link has a single style inside: GTK2
      * mixes up the links of a label when one link has several (a bigger
      * symbol and a normal number), and a click could land on another one. */
-    g_string_append_printf(m, "<a href=\"" URI_REPLY "\"><span foreground=\"%s\">\xe2\x86\xa9</span></a> "
+    g_string_append_printf(m, "<a href=\"" URI_REPLY "\"><span foreground=\"%s\">" SYM_BIG("\xe2\x86\xa9") "</span></a> "
                            "<a href=\"" URI_THREAD "\"><span foreground=\"%s\">%d</span></a>    ",
                            grey, grey, f->replies);
     if (can_boost(f))
-        g_string_append_printf(m, "<a href=\"" URI_BOOST "\"><span foreground=\"%s\">\xe2\x86\xbb</span></a> "
+        g_string_append_printf(m, "<a href=\"" URI_BOOST "\"><span foreground=\"%s\">" SYM_BIG("\xe2\x86\xbb") "</span></a> "
                                "<a href=\"" URI_BOOSTS "\"><span foreground=\"%s\">%d</span></a>    ",
                                f->reblogged ? COLOR_BOOST : grey,
                                f->reblogged ? COLOR_BOOST : grey, f->reblogs);
@@ -340,13 +344,13 @@ static void set_footer(GtkWidget *w)
     /* quote: a separate action, as Mastodon 4.5 offers it under the boost */
     if (f->quote_policy) {
         if (can_quote(f))
-            g_string_append_printf(m, "<a href=\"" URI_QUOTE "\"><span foreground=\"%s\"><big>\xe2\x9d\x9d</big></span></a> "
+            g_string_append_printf(m, "<a href=\"" URI_QUOTE "\"><span foreground=\"%s\">" "<big>" SYM_BIG("\xe2\x9d\x9d") "</big>" "</span></a> "
                                    "<span foreground=\"%s\">%d</span>    ", grey, grey, f->quotes);
         else   /* the author does not allow it: shown, not clickable */
             g_string_append_printf(m, "<span foreground=\"%s\" strikethrough=\"true\">"
-                                   "<big>\xe2\x9d\x9d</big> %d</span>    ", grey, f->quotes);
+                                   "" "<big>" SYM_BIG("\xe2\x9d\x9d") "</big>" " %d</span>    ", grey, f->quotes);
     }
-    g_string_append_printf(m, "<a href=\"" URI_FAV "\"><span foreground=\"%s\">\xe2\x98\x85</span></a> "
+    g_string_append_printf(m, "<a href=\"" URI_FAV "\"><span foreground=\"%s\">" SYM_BIG("\xe2\x98\x85") "</span></a> "
                            "<a href=\"" URI_FAVS "\"><span foreground=\"%s\">%d</span></a>",
                            f->favourited ? COLOR_FAV : grey,
                            f->favourited ? COLOR_FAV : grey, f->favs);
@@ -562,6 +566,26 @@ static gboolean fediverse_link(const char *uri)
     return re && g_regex_match(re, uri, 0, NULL);
 }
 
+/* The tag of a hashtag link (https://server/tags/astro, /tag/ in Pleroma),
+ * or NULL. Any server's hashtag shows our server's posts with that tag. */
+static char *hashtag_of(const char *uri)
+{
+    static GRegex *re;
+    GMatchInfo *mi = NULL;
+    char *tag = NULL;
+
+    if (!re)
+        re = g_regex_new("^https?://[^/]+/tags?/([^/?#]+)/?([?#].*)?$", G_REGEX_OPTIMIZE, 0, NULL);
+    if (re && g_regex_match(re, uri, 0, &mi)) {
+        char *raw = g_match_info_fetch(mi, 1);
+        tag = g_uri_unescape_string(raw, NULL);
+        g_free(raw);
+    }
+    if (mi)
+        g_match_info_free(mi);
+    return tag;
+}
+
 void post_open_link(GtkWidget *from, const char *uri)
 {
     GtkWidget *w;
@@ -585,6 +609,14 @@ void post_open_link(GtkWidget *from, const char *uri)
                 return;
             }
             break;
+        }
+    }
+    {
+        char *tag = hashtag_of(uri);
+        if (tag) {
+            browse_tag(tag);
+            g_free(tag);
+            return;
         }
     }
     if (fediverse_link(uri))
@@ -902,7 +934,17 @@ static Tint tint_of(const Status *st)
 
 /* Puts content on a card (styled) or returns a classic post. The returned
  * widget is the one the timeline keeps. */
+static GtkWidget *wrap_inner(GtkWidget *content, Tint tint);
+
+/* The font chosen in Preferences reaches the posts through this name. */
 static GtkWidget *wrap(GtkWidget *content, Tint tint)
+{
+    GtkWidget *w = wrap_inner(content, tint);
+    gtk_widget_set_name(w, "elephant-post");
+    return w;
+}
+
+static GtkWidget *wrap_inner(GtkWidget *content, Tint tint)
 {
     GtkWidget *outer, *card;
 

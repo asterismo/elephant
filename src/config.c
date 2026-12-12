@@ -96,6 +96,7 @@ void config_load(void)
     }
 
     config.browser = get_str(kf, "browser", "xdg-open");
+    config.post_font = get_str(kf, "post_font", "");
     config.media_player = get_str(kf, "media_player", "mpv");
     config.live = get_bool(kf, "live", TRUE);
     config.focus_seconds = get_int(kf, "focus_seconds", 30, 0, 3600);
@@ -132,6 +133,12 @@ void config_save(void)
     /* Reload the file so its comments (and unknown keys) are kept. */
     g_key_file_load_from_file(kf, path, G_KEY_FILE_KEEP_COMMENTS, NULL);
     g_key_file_set_string(kf, "general", "browser", config.browser);
+    if (!g_key_file_has_key(kf, "general", "post_font", NULL)) {
+        g_key_file_set_string(kf, "general", "post_font", config.post_font);
+        g_key_file_set_comment(kf, "general", "post_font",
+            " Font of the posts, e.g. DejaVu Sans Mono 10 (empty: the system's)", NULL);
+    }
+    g_key_file_set_string(kf, "general", "post_font", config.post_font);
     g_key_file_set_string(kf, "general", "media_player", config.media_player);
     g_key_file_remove_key(kf, "general", "refresh_minutes", NULL);
     g_key_file_remove_key(kf, "general", "notif_minutes", NULL);
