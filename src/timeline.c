@@ -398,11 +398,24 @@ static gboolean at_top(Timeline *t)
 
 /* ------------------------------------------------------- the cycle bar */
 
+#define LIVE_MIN_CYCLE 60     /* seconds: a live column needs few checks */
+
+/* Microseconds between refreshes of this column now; 0 = never. A live
+ * column also refreshes now and then (at most once a minute), to catch
+ * anything the stream may have missed. */
+static gint64 cycle_of(Timeline *t)
+{
+    gint64 sec = app_focused ? (gint64)config.focus_seconds : (gint64)config.idle_minutes * 60;
+    if (sec > 0 && t->live && sec < LIVE_MIN_CYCLE)
+        sec = LIVE_MIN_CYCLE;
+    return sec * G_USEC_PER_SEC;
+}
+
 /* A thin bar under the header shows the refresh cycle:
  *  - loading: a short segment that slides back and forth;
  *  - waiting for the next refresh: it fills up, and it is full when the
- *    column refreshes (like an hourglass);
- *  - live: a quiet green line that lights up when a post arrives. */
+ *    column refreshes (like an hourglass): violet, or green when live;
+ *  - live: a post that arrives makes the whole bar light up a moment. */
 static gboolean bar_expose(GtkWidget *w, GdkEventExpose *ev, gpointer data)
 {
     Timeline *t = data;
@@ -434,17 +447,18 @@ static gboolean bar_expose(GtkWidget *w, GdkEventExpose *ev, gpointer data)
         cairo_rectangle(cr, x, 0, width * .25, a.height);
         cairo_fill(cr);
         cairo_pattern_destroy(g);
-    } else if (t->acc && t->live) {
-        double age = (now - t->live_flash) / 1000000.0, glow = age < 1.5 ? 1 - age / 1.5 : 0;
-        cairo_set_source_rgba(cr, .25, .73, .31, .35 + .65 * glow);
-        cairo_rectangle(cr, 0, a.height - 2, width, 2);
-        cairo_fill(cr);
     } else if (t->acc && t->kind != TIMELINE_TRENDS) {
-        gint64 due = (app_focused ? (gint64)config.focus_seconds
-                                  : (gint64)config.idle_minutes * 60) * G_USEC_PER_SEC;
+        gint64 due = cycle_of(t);
+        double age = (now - t->live_flash) / 1000000.0, glow = age < 1.2 ? 1 - age / 1.2 : 0;
+        double r = t->live ? .25 : .39, g = t->live ? .73 : .39, b = t->live ? .31 : 1;
+        if (glow > 0) {   /* a live post just arrived */
+            cairo_set_source_rgba(cr, r, g, b, .35 * glow);
+            cairo_rectangle(cr, 0, 0, width, a.height);
+            cairo_fill(cr);
+        }
         if (due > 0) {
             double f = CLAMP((double)(now - t->last_refresh) / due, 0, 1);
-            cairo_set_source_rgba(cr, .39, .39, 1, .55);
+            cairo_set_source_rgba(cr, r, g, b, .6 + .4 * glow);
             cairo_rectangle(cr, 0, a.height - 2, width * f, 2);
             cairo_fill(cr);
         }
@@ -490,7 +504,7 @@ static gboolean bar_second(gpointer data)
     (void)data;
     for (l = all_timelines; l; l = l->next) {
         Timeline *t = l->data;
-        if (t->bar && t->acc && !t->live && !t->busy && gtk_widget_get_mapped(t->bar))
+        if (t->bar && t->acc && !t->busy && gtk_widget_get_mapped(t->bar))
             gtk_widget_queue_draw(t->bar);
     }
     return TRUE;
@@ -508,10 +522,10 @@ static gboolean tick(gpointer data)
     for (l = all_timelines; l; l = l->next) {
         Timeline *t = l->data;
         gint64 due;
-        if (!t->acc || t->kind == TIMELINE_TRENDS || t->live || t->busy)
+        if (!t->acc || t->kind == TIMELINE_TRENDS || t->busy)
             continue;
-        due = app_focused ? (gint64)config.focus_seconds : (gint64)config.idle_minutes * 60;
-        if (due > 0 && now - t->last_refresh >= due * G_USEC_PER_SEC)
+        due = cycle_of(t);
+        if (due > 0 && now - t->last_refresh >= due)
             timeline_refresh(t);
     }
     return TRUE;

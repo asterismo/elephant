@@ -40,9 +40,10 @@ funcionan también Tusky en Android o Tokodon en KDE.
   está en segundo plano, y **enseguida al volver** a la ventana (las dos
   cosas se cambian en Preferencias).
 - Una **barrita fina bajo el título** muestra el ciclo: se va llenando
-  hasta la próxima actualización (como un reloj de arena), un segmento va
-  y viene mientras carga, y en vivo es una línea verde que se ilumina
-  cuando llega algo.
+  hasta la próxima actualización (como un reloj de arena) y un segmento
+  va y viene mientras carga. En vivo es verde: igual revisa cada minuto,
+  por si la conexión en vivo se perdió algo, y destella cuando llega una
+  publicación.
 - Si estás leyendo más abajo, lo nuevo no te mueve la columna: espera en
   un botón **"↑ 3 new posts"** arriba. Al tocarlo (o al volver arriba de
   todo) aparecen.
