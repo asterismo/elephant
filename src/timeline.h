@@ -32,4 +32,8 @@ void timeline_set_stream(Timeline *t, const char *stream_path);
  * frequent then, and coming back to the front refreshes at once. */
 void timeline_set_app_focus(gboolean focused);
 
+/* A label (in the status line) where the columns show, once a second,
+ * "Next refresh in 25 s" or "Refreshing…". */
+void timeline_set_countdown_label(GtkWidget *label);
+
 #endif

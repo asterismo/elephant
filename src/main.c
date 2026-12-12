@@ -753,6 +753,14 @@ static void build_window(void)
 
     statusbar = gtk_statusbar_new();
     gtk_box_pack_start(GTK_BOX(vbox), statusbar, FALSE, FALSE, 0);
+    {
+        /* the refresh countdown, quiet, at the right of the messages */
+        GtkWidget *cd = gtk_label_new("");
+        gtk_misc_set_padding(GTK_MISC(cd), 8, 0);
+        gtk_box_pack_end(GTK_BOX(statusbar), cd, FALSE, FALSE, 0);
+        gtk_widget_set_sensitive(cd, FALSE);   /* drawn in the theme's grey */
+        timeline_set_countdown_label(cd);
+    }
 }
 
 int main(int argc, char **argv)

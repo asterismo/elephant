@@ -39,11 +39,10 @@ funcionan también Tusky en Android o Tokodon en KDE.
   segundos** mientras Elephant está al frente, cada **5 minutos** cuando
   está en segundo plano, y **enseguida al volver** a la ventana (las dos
   cosas se cambian en Preferencias).
-- Una **barrita fina bajo el título** muestra el ciclo: se va llenando
-  hasta la próxima actualización (como un reloj de arena) y un segmento
-  va y viene mientras carga. En vivo es verde: igual revisa cada minuto,
-  por si la conexión en vivo se perdió algo, y destella cuando llega una
-  publicación.
+- Abajo a la derecha, en la línea de estado, una **cuenta regresiva**
+  tranquila: "Next refresh in 25 s", "Refreshing…" mientras carga, con
+  "Live ·" adelante cuando las columnas están en vivo (en vivo igual
+  revisa cada minuto, por si la conexión se perdió algo).
 - Si estás leyendo más abajo, lo nuevo no te mueve la columna: espera en
   un botón **"↑ 3 new posts"** arriba. Al tocarlo (o al volver arriba de
   todo) aparecen.
